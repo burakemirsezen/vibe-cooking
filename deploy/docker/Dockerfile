@@ -10,6 +10,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
+COPY docs/embed.go docs/openapi.yaml ./docs/
 COPY internal ./internal
 COPY web/embed.go ./web/embed.go
 COPY web/public ./web/public

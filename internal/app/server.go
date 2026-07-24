@@ -6,15 +6,21 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/burakemirsezen/vibe-cooking/docs"
 )
 
-const maxJSONBody = 100_000
+const (
+	maxJSONBody              = 100_000
+	openAPIServerPlaceholder = "https://recipes-api.your-domain.invalid"
+)
 
 var ErrImageBusy = errors.New("image processing is busy")
 
@@ -107,6 +113,8 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 			server.localizedRecipePage(frontend, language, response, request)
 		})
 	}
+	mux.HandleFunc("GET /api/actions/openapi.yaml", server.openAPISchema)
+	mux.HandleFunc("HEAD /api/actions/openapi.yaml", server.openAPISchema)
 	mux.Handle("GET /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.listRecipes)))
 	mux.Handle("POST /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.createRecipe)))
 	mux.Handle("GET /api/actions/recipes/{id}", server.requireActionToken(http.HandlerFunc(server.getRecipe)))
@@ -126,6 +134,110 @@ func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 
 func (s *Server) SetPublicBaseURL(publicBaseURL string) {
 	s.publicBaseURL = publicBaseURL
+}
+
+func (s *Server) openAPISchema(response http.ResponseWriter, request *http.Request) {
+	origin := s.publicBaseURL
+	if origin == "" {
+		var err error
+		origin, err = openAPIRequestOrigin(request)
+		if err != nil {
+			writeAPIError(response, http.StatusBadRequest, "INVALID_HOST", "request host is invalid")
+			return
+		}
+	}
+	schema := strings.Replace(docs.OpenAPIYAML(), openAPIServerPlaceholder, origin, 1)
+	response.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+	response.Header().Set("Cache-Control", "public, max-age=300")
+	response.Header().Set("Content-Length", strconv.Itoa(len(schema)))
+	if request.Method == http.MethodHead {
+		return
+	}
+	_, _ = io.WriteString(response, schema)
+}
+
+func openAPIRequestOrigin(request *http.Request) (string, error) {
+	hostname, err := validRequestHost(request.Host)
+	if err != nil {
+		return "", err
+	}
+	protocol := "https"
+	ip := net.ParseIP(hostname)
+	if strings.EqualFold(strings.TrimSuffix(hostname, "."), "localhost") || ip != nil && ip.IsLoopback() {
+		protocol = "http"
+	}
+	return protocol + "://" + request.Host, nil
+}
+
+func validRequestHost(hostport string) (string, error) {
+	if hostport == "" || len(hostport) > 261 || strings.TrimSpace(hostport) != hostport {
+		return "", errors.New("invalid host")
+	}
+
+	hostname := hostport
+	if strings.HasPrefix(hostport, "[") {
+		closingBracket := strings.IndexByte(hostport, ']')
+		if closingBracket < 0 {
+			return "", errors.New("invalid host")
+		}
+		hostname = hostport[1:closingBracket]
+		if ip := net.ParseIP(hostname); ip == nil || !strings.Contains(hostname, ":") {
+			return "", errors.New("invalid host")
+		}
+		if !validRequestPort(hostport[closingBracket+1:]) {
+			return "", errors.New("invalid host")
+		}
+		return hostname, nil
+	}
+
+	if strings.Count(hostport, ":") > 1 {
+		return "", errors.New("invalid host")
+	}
+	if hostnameWithoutPort, port, found := strings.Cut(hostport, ":"); found {
+		if !validRequestPort(":" + port) {
+			return "", errors.New("invalid host")
+		}
+		hostname = hostnameWithoutPort
+	}
+	if net.ParseIP(hostname) != nil {
+		return hostname, nil
+	}
+	if !validDNSHostname(hostname) {
+		return "", errors.New("invalid host")
+	}
+	return hostname, nil
+}
+
+func validRequestPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if !strings.HasPrefix(port, ":") || len(port) == 1 {
+		return false
+	}
+	value, err := strconv.Atoi(port[1:])
+	return err == nil && value >= 1 && value <= 65535
+}
+
+func validDNSHostname(hostname string) bool {
+	if hostname == "" || len(hostname) > 253 {
+		return false
+	}
+	hostname = strings.TrimSuffix(hostname, ".")
+	if hostname == "" {
+		return false
+	}
+	for _, label := range strings.Split(hostname, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, character := range label {
+			if character > 127 || character != '-' && (character < '0' || character > '9') && (character < 'A' || character > 'Z') && (character < 'a' || character > 'z') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (s *Server) health(response http.ResponseWriter, _ *http.Request) {

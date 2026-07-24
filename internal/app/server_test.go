@@ -18,6 +18,108 @@ import (
 
 const testActionToken = "0123456789abcdef0123456789abcdef"
 
+const testOpenAPIServerPlaceholder = "https://recipes-api.your-domain.invalid"
+
+func TestOpenAPISchemaIsPublicAndUsesConfiguredOriginExactly(t *testing.T) {
+	schema, err := os.ReadFile(filepath.Join("..", "..", "docs", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	server.SetPublicBaseURL("https://recipes.bsezen.com")
+	req := httptest.NewRequest(http.MethodGet, "https://legacy-api.example.com/api/actions/openapi.yaml", nil)
+	req.Header.Set("X-Forwarded-Proto", "http")
+	res := httptest.NewRecorder()
+
+	server.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
+	}
+	want := strings.Replace(string(schema), testOpenAPIServerPlaceholder, "https://recipes.bsezen.com", 1)
+	if res.Body.String() != want {
+		t.Fatalf("body does not equal checked-in schema with rewritten origin")
+	}
+	if strings.Contains(res.Body.String(), testOpenAPIServerPlaceholder) {
+		t.Fatal("body still contains placeholder server origin")
+	}
+	if got := res.Header().Get("Content-Type"); got != "application/yaml; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	if got := res.Header().Get("Cache-Control"); got != "public, max-age=300" {
+		t.Fatalf("Cache-Control = %q", got)
+	}
+	if got := res.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+}
+
+func TestOpenAPISchemaHEADReturnsHeadersWithoutBody(t *testing.T) {
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	req := httptest.NewRequest(http.MethodHead, "http://localhost:8080/api/actions/openapi.yaml", nil)
+	res := httptest.NewRecorder()
+
+	server.ServeHTTP(res, req)
+
+	if res.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
+	}
+	if res.Body.Len() != 0 {
+		t.Fatalf("body length = %d, want 0", res.Body.Len())
+	}
+	if got := res.Header().Get("Content-Type"); got != "application/yaml; charset=utf-8" {
+		t.Fatalf("Content-Type = %q", got)
+	}
+	if res.Header().Get("Content-Length") == "" {
+		t.Fatal("Content-Length is empty")
+	}
+}
+
+func TestOpenAPISchemaFallbackOrigin(t *testing.T) {
+	tests := map[string]struct {
+		requestURL string
+		wantOrigin string
+	}{
+		"public host":   {requestURL: "http://recipes.example.com/api/actions/openapi.yaml", wantOrigin: "https://recipes.example.com"},
+		"localhost":     {requestURL: "https://localhost:8080/api/actions/openapi.yaml", wantOrigin: "http://localhost:8080"},
+		"IPv4 loopback": {requestURL: "https://127.0.0.1:8080/api/actions/openapi.yaml", wantOrigin: "http://127.0.0.1:8080"},
+		"IPv6 loopback": {requestURL: "https://[::1]:8080/api/actions/openapi.yaml", wantOrigin: "http://[::1]:8080"},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+			req := httptest.NewRequest(http.MethodGet, test.requestURL, nil)
+			res := httptest.NewRecorder()
+
+			server.ServeHTTP(res, req)
+
+			if res.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
+			}
+			if !strings.Contains(res.Body.String(), "  - url: "+test.wantOrigin+"\n") {
+				t.Fatalf("schema does not contain server origin %q", test.wantOrigin)
+			}
+		})
+	}
+}
+
+func TestOpenAPISchemaRejectsInvalidHost(t *testing.T) {
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/actions/openapi.yaml", nil)
+	req.Host = "recipes.example.com/unsafe"
+	res := httptest.NewRecorder()
+
+	server.ServeHTTP(res, req)
+
+	if res.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
+	}
+	if strings.Contains(res.Body.String(), req.Host) {
+		t.Fatal("response reflects invalid host")
+	}
+}
+
 func TestActionAPIRequiresBearerToken(t *testing.T) {
 	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
 	req := httptest.NewRequest(http.MethodGet, "/api/actions/recipes", nil)

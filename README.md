@@ -64,8 +64,8 @@ For React hot reload, run `go run ./cmd/vibe-cooking` and `npm --prefix web run 
 | --- | --- | --- |
 | `LISTEN_ADDRESS` | `:8080` | Go HTTP listen address |
 | `DATA_DIR` | `./data` | Persistent recipe and image directory |
-| `ACTION_API_TOKEN` | unset | Bearer token for `/api/actions/*`; at least 32 characters |
-| `PUBLIC_BASE_URL` | unset | Browser origin returned to ChatGPT, such as `https://recipes.example.com` |
+| `ACTION_API_TOKEN` | unset | Bearer token for recipe Action routes; at least 32 characters |
+| `PUBLIC_BASE_URL` | unset | Canonical public origin for website links and the OpenAPI server, such as `https://recipes.example.com` |
 
 There is no built-in user or browser authentication. The browser surface is intentionally public and read-only; every mutation is restricted to the bearer-protected GPT Action endpoints under `/api/actions/*`.
 
@@ -88,10 +88,11 @@ The response is `{ "recipes": [...], "count": 42, "page": 1, "pageSize": 12, "to
 
 Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is sufficient according to OpenAI's current GPT documentation.
 
-1. Deploy the app behind HTTPS and set a dedicated `ACTION_API_TOKEN`.
+1. Deploy the app behind HTTPS, set `PUBLIC_BASE_URL` to its public website origin, and set a dedicated `ACTION_API_TOKEN`. The website and GPT Actions can share this one host; a separate API origin is not required.
 2. Create a custom GPT, enable image generation, and paste [`docs/gpt-instructions.md`](docs/gpt-instructions.md) into its instructions.
-3. Replace the example server URL in [`docs/openapi.yaml`](docs/openapi.yaml), add it as an Action, and configure authentication as API key, Bearer, using the same token.
-4. Set the Action privacy policy URL to the public URL for [`PRIVACY.md`](PRIVACY.md) in your repository.
+3. Import the deployed schema URL, `https://<your-public-origin>/api/actions/openapi.yaml`, as an Action. For this deployment, use `https://recipes.bsezen.com/api/actions/openapi.yaml`. The endpoint uses `PUBLIC_BASE_URL` as the OpenAPI server origin.
+4. Configure Action authentication as API key, Bearer, using the same `ACTION_API_TOKEN`.
+5. Set the Action privacy policy URL to the public URL for [`PRIVACY.md`](PRIVACY.md) in your repository.
 
 OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, fully decodes JPEG, PNG, or WebP images, caps file size and decoded dimensions, and stores the original plus one JPEG thumbnail immediately.
 
