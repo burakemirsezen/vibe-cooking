@@ -52,6 +52,8 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 	mux.Handle("GET /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.listRecipes)))
 	mux.Handle("POST /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.createRecipe)))
 	mux.Handle("GET /api/actions/recipes/{id}", server.requireActionToken(http.HandlerFunc(server.getRecipe)))
+	mux.Handle("POST /api/actions/recipes/{id}/update", server.requireActionToken(http.HandlerFunc(server.updateRecipe)))
+	mux.Handle("DELETE /api/actions/recipes/{id}", server.requireActionToken(http.HandlerFunc(server.deleteRecipe)))
 	mux.Handle("POST /api/actions/recipes/{id}/feedback", server.requireActionToken(http.HandlerFunc(server.actionFeedback)))
 	mux.HandleFunc("GET /api/{rest...}", apiNotFound)
 	mux.HandleFunc("POST /api/{rest...}", apiNotFound)
@@ -86,35 +88,16 @@ func (s *Server) createRecipe(response http.ResponseWriter, request *http.Reques
 	if !decodeJSON(response, request, &input) {
 		return
 	}
-	if len(input.OpenAIFileIDRefs) > 1 {
-		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "only one recipe image is supported")
-		return
-	}
 	input.Title = strings.TrimSpace(input.Title)
 	input.Summary = strings.TrimSpace(input.Summary)
 	if err := validateCreateInput(input); err != nil {
 		s.handleAPIError(response, err)
 		return
 	}
-	if len(input.OpenAIFileIDRefs) == 1 && input.ImageSourceType != "" && input.ImageSourceType != "generated" && input.ImageSourceType != "uploaded" {
-		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "image source type must be generated or uploaded")
+	image, err := s.downloadRecipeImage(request, input.OpenAIFileIDRefs, input.ImageAlt, input.ImageSourceType)
+	if err != nil {
+		s.handleAPIError(response, err)
 		return
-	}
-	var image *StoredImage
-	var err error
-	if len(input.OpenAIFileIDRefs) == 1 {
-		select {
-		case s.imageSlots <- struct{}{}:
-			defer func() { <-s.imageSlots }()
-		case <-request.Context().Done():
-			s.handleAPIError(response, request.Context().Err())
-			return
-		}
-		image, err = downloadOpenAIImage(request.Context(), s.imageClient, input.OpenAIFileIDRefs[0], input.ImageAlt, input.ImageSourceType)
-		if err != nil {
-			s.handleAPIError(response, err)
-			return
-		}
 	}
 	recipe, err := s.store.Create(input, image)
 	if err != nil {
@@ -125,6 +108,25 @@ func (s *Server) createRecipe(response http.ResponseWriter, request *http.Reques
 		"recipe": recipe,
 		"url":    s.recipeURL(recipe.ID),
 	})
+}
+
+func (s *Server) downloadRecipeImage(request *http.Request, refs []OpenAIFileRef, alt, sourceType string) (*StoredImage, error) {
+	if len(refs) > 1 {
+		return nil, &ValidationError{Message: "only one recipe image is supported"}
+	}
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	if sourceType != "" && sourceType != "generated" && sourceType != "uploaded" {
+		return nil, &ValidationError{Message: "image source type must be generated or uploaded"}
+	}
+	select {
+	case s.imageSlots <- struct{}{}:
+		defer func() { <-s.imageSlots }()
+	case <-request.Context().Done():
+		return nil, request.Context().Err()
+	}
+	return downloadOpenAIImage(request.Context(), s.imageClient, refs[0], alt, sourceType)
 }
 
 func (s *Server) listRecipes(response http.ResponseWriter, request *http.Request) {
@@ -164,6 +166,47 @@ func (s *Server) getRecipe(response http.ResponseWriter, request *http.Request) 
 		return
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe, "url": s.recipeURL(recipe.ID)})
+}
+
+func (s *Server) updateRecipe(response http.ResponseWriter, request *http.Request) {
+	var input UpdateRecipeInput
+	if !decodeJSON(response, request, &input) {
+		return
+	}
+	input.Title = strings.TrimSpace(input.Title)
+	input.Summary = strings.TrimSpace(input.Summary)
+	if err := validateCreateInput(input.recipeInput()); err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	if input.ExpectedUpdatedAt.IsZero() {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "expectedUpdatedAt is required")
+		return
+	}
+	if input.RemoveImage && len(input.OpenAIFileIDRefs) > 0 {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "removeImage cannot be used with a replacement image")
+		return
+	}
+	image, err := s.downloadRecipeImage(request, input.OpenAIFileIDRefs, input.ImageAlt, input.ImageSourceType)
+	if err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	recipe, err := s.store.Update(request.PathValue("id"), input, image)
+	if err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe, "url": s.recipeURL(recipe.ID)})
+}
+
+func (s *Server) deleteRecipe(response http.ResponseWriter, request *http.Request) {
+	id := request.PathValue("id")
+	if err := s.store.Delete(id); err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, map[string]string{"deletedId": id})
 }
 
 func (s *Server) actionFeedback(response http.ResponseWriter, request *http.Request) {
@@ -234,6 +277,8 @@ func (s *Server) handleAPIError(response http.ResponseWriter, err error) {
 		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", validationError.Message)
 	case errors.Is(err, ErrNotFound):
 		writeAPIError(response, http.StatusNotFound, "NOT_FOUND", "recipe not found")
+	case errors.Is(err, ErrConflict):
+		writeAPIError(response, http.StatusConflict, "CONFLICT", "recipe changed since it was read; fetch it again before updating")
 	default:
 		s.logger.Error("request failed", "error", err)
 		writeAPIError(response, http.StatusInternalServerError, "INTERNAL_ERROR", "the request could not be completed")

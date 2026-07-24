@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -62,6 +63,57 @@ func TestActionAPICreatesRecipe(t *testing.T) {
 	}
 	if response.Recipe.Title != "Mushroom risotto" || response.URL == "" {
 		t.Fatalf("response = %#v", response)
+	}
+}
+
+func TestActionAPIUpdatesAndDeletesRecipe(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Title:       "Mushroom risotto",
+		Ingredients: []Ingredient{{Name: "rice"}, {Name: "mushrooms"}},
+		Steps:       []string{"Cook"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	imageData := []byte("RIFF\x00\x00\x00\x00WEBP")
+	client := &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(imageData))}, nil
+	})}
+	server := NewServer(store, testActionToken, client)
+	body, _ := json.Marshal(UpdateRecipeInput{
+		ExpectedUpdatedAt: recipe.UpdatedAt,
+		Title:             "Porcini risotto",
+		Ingredients:       []Ingredient{{Name: "rice"}, {Name: "porcini"}},
+		Steps:             []string{"Toast rice", "Add stock"},
+		ImageAlt:          "A bowl of porcini risotto",
+		ImageSourceType:   "generated",
+		OpenAIFileIDRefs: []OpenAIFileRef{{
+			MIMEType:     "image/webp",
+			DownloadLink: "https://files.oaiusercontent.com/file-456",
+		}},
+	})
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/actions/recipes/"+recipe.ID+"/update", bytes.NewReader(body))
+	updateRequest.Header.Set("Authorization", "Bearer "+testActionToken)
+	updateResponse := httptest.NewRecorder()
+
+	server.ServeHTTP(updateResponse, updateRequest)
+
+	if updateResponse.Code != http.StatusOK || !bytes.Contains(updateResponse.Body.Bytes(), []byte(`"title":"Porcini risotto"`)) {
+		t.Fatalf("update status = %d, body = %s", updateResponse.Code, updateResponse.Body.String())
+	}
+	updated, err := store.Get(recipe.ID)
+	if err != nil || updated.Image == nil || updated.Image.SourceType != "generated" {
+		t.Fatalf("updated image = %#v, error = %v", updated.Image, err)
+	}
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/actions/recipes/"+recipe.ID, nil)
+	deleteRequest.Header.Set("Authorization", "Bearer "+testActionToken)
+	deleteResponse := httptest.NewRecorder()
+
+	server.ServeHTTP(deleteResponse, deleteRequest)
+
+	if deleteResponse.Code != http.StatusOK || !bytes.Contains(deleteResponse.Body.Bytes(), []byte(`"deletedId":"`+recipe.ID+`"`)) {
+		t.Fatalf("delete status = %d, body = %s", deleteResponse.Code, deleteResponse.Body.String())
 	}
 }
 

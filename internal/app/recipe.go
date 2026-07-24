@@ -102,6 +102,37 @@ type CreateRecipeInput struct {
 	OpenAIFileIDRefs []OpenAIFileRef `json:"openaiFileIdRefs,omitempty"`
 }
 
+type UpdateRecipeInput struct {
+	ExpectedUpdatedAt time.Time       `json:"expectedUpdatedAt"`
+	Title             string          `json:"title"`
+	Summary           string          `json:"summary,omitempty"`
+	Servings          int             `json:"servings,omitempty"`
+	PrepTimeMinutes   int             `json:"prepTimeMinutes,omitempty"`
+	CookTimeMinutes   int             `json:"cookTimeMinutes,omitempty"`
+	Ingredients       []Ingredient    `json:"ingredients"`
+	Steps             []string        `json:"steps"`
+	Tags              []string        `json:"tags,omitempty"`
+	ImageAlt          string          `json:"imageAlt,omitempty"`
+	ImageSourceType   string          `json:"imageSourceType,omitempty"`
+	OpenAIFileIDRefs  []OpenAIFileRef `json:"openaiFileIdRefs,omitempty"`
+	RemoveImage       bool            `json:"removeImage,omitempty"`
+}
+
+func (input UpdateRecipeInput) recipeInput() CreateRecipeInput {
+	return CreateRecipeInput{
+		Title:           input.Title,
+		Summary:         input.Summary,
+		Servings:        input.Servings,
+		PrepTimeMinutes: input.PrepTimeMinutes,
+		CookTimeMinutes: input.CookTimeMinutes,
+		Ingredients:     input.Ingredients,
+		Steps:           input.Steps,
+		Tags:            input.Tags,
+		ImageAlt:        input.ImageAlt,
+		ImageSourceType: input.ImageSourceType,
+	}
+}
+
 type FeedbackInput struct {
 	Rating   Rating    `json:"rating,omitempty"`
 	Note     string    `json:"note,omitempty"`

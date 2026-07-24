@@ -72,6 +72,8 @@ func TestFileStoreListsByQueryAndRating(t *testing.T) {
 
 func TestFileStoreAppendsFeedback(t *testing.T) {
 	store := NewFileStore(t.TempDir())
+	now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return now }
 	recipe, _ := store.Create(CreateRecipeInput{
 		Title:       "Soup",
 		Ingredients: []Ingredient{{Name: "stock"}},
@@ -92,6 +94,100 @@ func TestFileStoreAppendsFeedback(t *testing.T) {
 	}
 	if len(updated.Notes) != 1 || updated.Notes[0].Note != "Too salty" || !updated.Notes[0].CookedAt.Equal(cookedAt) {
 		t.Fatalf("Notes = %#v, want cooking note", updated.Notes)
+	}
+	if !updated.UpdatedAt.After(recipe.UpdatedAt) {
+		t.Fatalf("UpdatedAt = %v, want after %v", updated.UpdatedAt, recipe.UpdatedAt)
+	}
+}
+
+func TestFileStoreUpdatesEditableRecipeFields(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	createdAt := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
+	updatedAt := createdAt.Add(time.Hour)
+	store.now = func() time.Time { return createdAt }
+	recipe, err := store.Create(CreateRecipeInput{
+		Title:       "Soup",
+		Ingredients: []Ingredient{{Name: "stock"}},
+		Steps:       []string{"Simmer"},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "Soup", SourceType: "generated"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	withFeedback, err := store.AddFeedback(recipe.ID, FeedbackInput{Rating: RatingLiked, Note: "Make again"})
+	if err != nil {
+		t.Fatalf("AddFeedback() error = %v", err)
+	}
+	store.now = func() time.Time { return updatedAt }
+
+	updateInput := UpdateRecipeInput{
+		ExpectedUpdatedAt: withFeedback.UpdatedAt,
+		Title:             "  Tomato soup  ",
+		Summary:           "  Bright and rich  ",
+		Servings:          4,
+		CookTimeMinutes:   30,
+		Ingredients:       []Ingredient{{Amount: " 2 ", Unit: " cans ", Name: " tomatoes "}},
+		Steps:             []string{" Blend and simmer "},
+		Tags:              []string{" Dinner ", "soup", "dinner"},
+	}
+	updated, err := store.Update(recipe.ID, updateInput, &StoredImage{Data: []byte("new image"), Extension: ".png", Alt: "Tomato soup", SourceType: "uploaded"})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.ID != recipe.ID || !updated.CreatedAt.Equal(createdAt) || !updated.UpdatedAt.Equal(updatedAt) {
+		t.Fatalf("identity timestamps = %#v, want preserved ID/creation and new update time", updated)
+	}
+	if updated.Title != "Tomato soup" || updated.Summary != "Bright and rich" || updated.Ingredients[0].Name != "tomatoes" {
+		t.Fatalf("editable fields = %#v, want normalized replacements", updated)
+	}
+	if updated.Rating != RatingLiked || len(updated.Notes) != 1 || updated.Image == nil || updated.Image.Filename == recipe.Image.Filename {
+		t.Fatalf("preserved and replaced fields = %#v, want rating, notes, and new image", updated)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID, updated.Image.Filename)); err != nil {
+		t.Fatalf("replacement image was not readable: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID, recipe.Image.Filename)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old image error = %v, want not found", err)
+	}
+	if _, err := store.Update(recipe.ID, updateInput, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale Update() error = %v, want ErrConflict", err)
+	}
+	replacementFilename := updated.Image.Filename
+	updateInput.ExpectedUpdatedAt = updated.UpdatedAt
+	updateInput.RemoveImage = true
+	removed, err := store.Update(recipe.ID, updateInput, nil)
+	if err != nil {
+		t.Fatalf("Update(remove image) error = %v", err)
+	}
+	if removed.Image != nil {
+		t.Fatalf("Image = %#v, want nil", removed.Image)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID, replacementFilename)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed image error = %v, want not found", err)
+	}
+}
+
+func TestFileStoreDeletesRecipeAndImage(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Title:       "Soup",
+		Ingredients: []Ingredient{{Name: "stock"}},
+		Steps:       []string{"Simmer"},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "Soup", SourceType: "generated"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	if err := store.Delete(recipe.ID); err != nil {
+		t.Fatalf("Delete() error = %v", err)
+	}
+	if _, err := store.Get(recipe.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get() error = %v, want ErrNotFound", err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recipe directory error = %v, want not found", err)
+	}
+	if err := store.Delete(recipe.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second Delete() error = %v, want ErrNotFound", err)
 	}
 }
 

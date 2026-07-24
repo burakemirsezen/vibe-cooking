@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vibe Cooking Actions
-  version: 0.1.0
+  version: 0.2.0
   description: Saves, retrieves, searches, and rates recipes in a Vibe Cooking collection.
   license:
     name: Unlicensed
@@ -99,6 +99,75 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteRecipe
+      summary: Permanently delete a recipe
+      description: Permanently deletes the recipe, its cooking notes, and its stored image.
+      x-openai-isConsequential: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Stable recipe ID returned by createRecipe or listRecipes.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Recipe deleted successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [deletedId]
+                properties:
+                  deletedId:
+                    type: string
+                    format: uuid
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/actions/recipes/{id}/update:
+    post:
+      operationId: updateRecipe
+      summary: Replace a saved recipe
+      description: Replaces the editable recipe fields while preserving its ID, rating, cooking notes, and current image unless a replacement or removal is requested.
+      x-openai-isConsequential: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Stable recipe ID returned by createRecipe or listRecipes.
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRecipe"
+      responses:
+        "200":
+          description: Recipe updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Recipe changed since it was read. Fetch it again before updating.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /api/actions/recipes/{id}/feedback:
     post:
       operationId: addRecipeFeedback
@@ -272,6 +341,64 @@ components:
           items:
             type: string
           description: At most one generated or uploaded image from the conversation. ChatGPT supplies temporary file metadata at runtime.
+    UpdateRecipe:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, title, ingredients, steps]
+      properties:
+        expectedUpdatedAt:
+          type: string
+          format: date-time
+          description: The recipe's updatedAt value returned by getRecipe. Prevents overwriting a newer change.
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: string
+          maxLength: 1000
+        servings:
+          type: integer
+          minimum: 0
+        prepTimeMinutes:
+          type: integer
+          minimum: 0
+        cookTimeMinutes:
+          type: integer
+          minimum: 0
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Ingredient"
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 4000
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+        imageAlt:
+          type: string
+          maxLength: 300
+        imageSourceType:
+          type: string
+          enum: [generated, uploaded]
+        openaiFileIdRefs:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+          description: A new generated or uploaded image to replace the current image. Omit this field to preserve the current image.
+        removeImage:
+          type: boolean
+          default: false
+          description: Set to true to remove the current image. Cannot be combined with openaiFileIdRefs.
     Feedback:
       type: object
       additionalProperties: false

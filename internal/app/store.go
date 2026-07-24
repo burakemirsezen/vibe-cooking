@@ -15,7 +15,10 @@ import (
 	"unicode/utf8"
 )
 
-var ErrNotFound = errors.New("recipe not found")
+var (
+	ErrNotFound = errors.New("recipe not found")
+	ErrConflict = errors.New("recipe changed since it was read")
+)
 
 type ValidationError struct {
 	Message string
@@ -108,6 +111,24 @@ func (s *FileStore) Ready() error {
 	defer s.mu.Unlock()
 	if err := os.MkdirAll(s.root, 0o750); err != nil {
 		return fmt.Errorf("create recipe root: %w", err)
+	}
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return fmt.Errorf("read recipe root: %w", err)
+	}
+	cleaned := false
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), ".deleted-") {
+			if err := os.RemoveAll(filepath.Join(s.root, entry.Name())); err != nil {
+				return fmt.Errorf("clean deleted recipe: %w", err)
+			}
+			cleaned = true
+		}
+	}
+	if cleaned {
+		if err := syncDirectory(s.root); err != nil {
+			return fmt.Errorf("sync deleted recipe cleanup: %w", err)
+		}
 	}
 	probe, err := os.CreateTemp(s.root, ".ready-")
 	if err != nil {
@@ -215,11 +236,99 @@ func (s *FileStore) AddFeedback(id string, input FeedbackInput) (Recipe, error) 
 		}
 		recipe.Notes = append(recipe.Notes, CookingNote{Note: input.Note, CookedAt: cookedAt.UTC()})
 	}
-	recipe.UpdatedAt = s.now().UTC()
-	if err := writeJSONAtomic(filepath.Join(s.root, id, "recipe.json"), recipe); err != nil {
+	recipe.UpdatedAt = nextUpdatedAt(s.now(), recipe.UpdatedAt)
+	if _, err := writeJSONAtomic(filepath.Join(s.root, id, "recipe.json"), recipe); err != nil {
 		return Recipe{}, err
 	}
 	return recipe, nil
+}
+
+func (s *FileStore) Update(id string, input UpdateRecipeInput, image *StoredImage) (Recipe, error) {
+	if !validID(id) {
+		return Recipe{}, ErrNotFound
+	}
+	input.Title = strings.TrimSpace(input.Title)
+	input.Summary = strings.TrimSpace(input.Summary)
+	if err := validateCreateInput(input.recipeInput()); err != nil {
+		return Recipe{}, err
+	}
+	if input.ExpectedUpdatedAt.IsZero() {
+		return Recipe{}, &ValidationError{Message: "expectedUpdatedAt is required"}
+	}
+	if input.RemoveImage && image != nil {
+		return Recipe{}, &ValidationError{Message: "removeImage cannot be used with a replacement image"}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recipe, err := s.readRecipe(id)
+	if err != nil {
+		return Recipe{}, err
+	}
+	if !recipe.UpdatedAt.Equal(input.ExpectedUpdatedAt.UTC()) {
+		return Recipe{}, ErrConflict
+	}
+	recipe.Title = input.Title
+	recipe.Summary = input.Summary
+	recipe.Servings = input.Servings
+	recipe.PrepTimeMinutes = input.PrepTimeMinutes
+	recipe.CookTimeMinutes = input.CookTimeMinutes
+	recipe.Ingredients = normalizeIngredients(input.Ingredients)
+	recipe.Steps = normalizeSteps(input.Steps)
+	recipe.Tags = normalizeTags(input.Tags)
+	recipe.UpdatedAt = nextUpdatedAt(s.now(), recipe.UpdatedAt)
+
+	recipeDir := filepath.Join(s.root, id)
+	var newImagePath string
+	oldImage := recipe.Image
+	if image != nil {
+		filename := "image-" + strings.ReplaceAll(newID(), "-", "") + image.Extension
+		newImagePath = filepath.Join(recipeDir, filename)
+		if err := writeBytesSynced(newImagePath, image.Data); err != nil {
+			return Recipe{}, fmt.Errorf("write replacement recipe image: %w", err)
+		}
+		recipe.Image = &Image{Filename: filename, Alt: strings.TrimSpace(image.Alt), SourceType: image.SourceType}
+	} else if input.RemoveImage {
+		recipe.Image = nil
+	}
+	committed, err := writeJSONAtomic(filepath.Join(recipeDir, "recipe.json"), recipe)
+	if err != nil {
+		if newImagePath != "" && !committed {
+			_ = os.Remove(newImagePath)
+		}
+		return Recipe{}, err
+	}
+	if oldImage != nil && (image != nil || input.RemoveImage) {
+		_ = os.Remove(filepath.Join(recipeDir, oldImage.Filename))
+		_ = syncDirectory(recipeDir)
+	}
+	return recipe, nil
+}
+
+func (s *FileStore) Delete(id string) error {
+	if !validID(id) {
+		return ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.readRecipe(id); err != nil {
+		return err
+	}
+
+	recipeDir := filepath.Join(s.root, id)
+	tombstone := filepath.Join(s.root, ".deleted-"+id)
+	if err := os.Rename(recipeDir, tombstone); err != nil {
+		return fmt.Errorf("hide deleted recipe: %w", err)
+	}
+	if err := syncDirectory(s.root); err != nil {
+		if rollbackErr := os.Rename(tombstone, recipeDir); rollbackErr == nil {
+			_ = syncDirectory(s.root)
+		}
+		return fmt.Errorf("sync deleted recipe: %w", err)
+	}
+	_ = os.RemoveAll(tombstone)
+	_ = syncDirectory(s.root)
+	return nil
 }
 
 func (s *FileStore) ImagePath(id, filename string) (string, error) {
@@ -347,6 +456,14 @@ func validRating(rating Rating) bool {
 	return rating == RatingNeutral || rating == RatingLiked || rating == RatingDisliked
 }
 
+func nextUpdatedAt(now, previous time.Time) time.Time {
+	now = now.UTC()
+	if !now.After(previous) {
+		return previous.Add(time.Nanosecond)
+	}
+	return now
+}
+
 func validID(id string) bool {
 	if len(id) != 36 {
 		return false
@@ -388,37 +505,37 @@ func writeJSONFile(path string, value any) error {
 	return nil
 }
 
-func writeJSONAtomic(path string, value any) error {
+func writeJSONAtomic(path string, value any) (bool, error) {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".recipe-*.json")
 	if err != nil {
-		return fmt.Errorf("create temporary recipe file: %w", err)
+		return false, fmt.Errorf("create temporary recipe file: %w", err)
 	}
 	tempPath := temp.Name()
 	defer os.Remove(tempPath)
 	if err := temp.Chmod(0o640); err != nil {
 		temp.Close()
-		return fmt.Errorf("set recipe permissions: %w", err)
+		return false, fmt.Errorf("set recipe permissions: %w", err)
 	}
 	encoder := json.NewEncoder(temp)
 	encoder.SetIndent("", "  ")
 	if err := encoder.Encode(value); err != nil {
 		temp.Close()
-		return fmt.Errorf("encode recipe: %w", err)
+		return false, fmt.Errorf("encode recipe: %w", err)
 	}
 	if err := temp.Sync(); err != nil {
 		temp.Close()
-		return fmt.Errorf("sync recipe: %w", err)
+		return false, fmt.Errorf("sync recipe: %w", err)
 	}
 	if err := temp.Close(); err != nil {
-		return fmt.Errorf("close recipe: %w", err)
+		return false, fmt.Errorf("close recipe: %w", err)
 	}
 	if err := os.Rename(tempPath, path); err != nil {
-		return fmt.Errorf("replace recipe: %w", err)
+		return false, fmt.Errorf("replace recipe: %w", err)
 	}
 	if err := syncDirectory(filepath.Dir(path)); err != nil {
-		return fmt.Errorf("sync recipe directory: %w", err)
+		return true, fmt.Errorf("sync recipe directory: %w", err)
 	}
-	return nil
+	return true, nil
 }
 
 func writeBytesSynced(path string, data []byte) error {
