@@ -16,7 +16,7 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 
 ```text
 ChatGPT -> public Action API -> Go server -> NFS
-Browser -> Cloudflare Access -> React app -> Go API -> NFS
+Browser -> React app -> Go API -> NFS
 ```
 
 The React application is compiled by Vite and embedded into the Go binary. Node is needed for builds and local frontend development, but no Node process runs in production.
@@ -26,6 +26,7 @@ cmd/vibe-cooking/  executable and environment configuration
 internal/app/      HTTP API, file store, images, and tests
 web/               React application and embedded production bundle
 docs/              GPT Action schema and instructions
+deploy/docker/      production container build
 ```
 
 Recipes use this layout:
@@ -43,13 +44,13 @@ The file store uses temporary files and same-filesystem renames. Deploy one repl
 
 ```sh
 mise install
-npm install
+mise run setup
 mise run dev
 ```
 
 Open <http://localhost:8080>. The development task builds the frontend and starts the complete app with local-only defaults.
 
-For React hot reload, run `go run ./cmd/vibe-cooking` and `npm run dev` in separate terminals with the environment variables below.
+For React hot reload, run `go run ./cmd/vibe-cooking` and `npm --prefix web run dev` in separate terminals with the environment variables below.
 
 ## Configuration
 
@@ -60,14 +61,7 @@ For React hot reload, run `go run ./cmd/vibe-cooking` and `npm run dev` in separ
 | `ACTION_API_TOKEN` | unset | Bearer token for `/api/actions/*`; at least 32 characters |
 | `PUBLIC_BASE_URL` | unset | Browser origin returned to ChatGPT, such as `https://recipes.bsezen.com` |
 
-The browser API intentionally has no application-level login. Protect the browser hostname with Cloudflare Access and expose only `/api/actions/*` on the separate Action API hostname. Do not publish the complete service on the Action API hostname.
-
-Suggested production split:
-
-```text
-recipes.bsezen.com      Cloudflare Access protects all routes
-recipes-api.bsezen.com  Public only for /api/actions/*; bearer token required
-```
+There is no built-in user or browser authentication. The GPT Action endpoints under `/api/actions/*` are protected by the bearer token; place the rest of the app behind whichever access control you prefer.
 
 ## ChatGPT setup
 
@@ -83,14 +77,14 @@ OpenAI sends attached conversation files as temporary URLs valid for five minute
 
 ```sh
 mise run test
-npm run lint
+npm --prefix web run lint
 mise run build
 ```
 
 Build the container with:
 
 ```sh
-docker build -t vibe-cooking:local .
+docker build -f deploy/docker/Dockerfile -t vibe-cooking:local .
 ```
 
 ## References

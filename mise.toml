@@ -5,15 +5,18 @@ node = "26.3.0"
 [tasks.test]
 depends = ["test:go", "test:web"]
 
+[tasks.setup]
+run = "npm --prefix web install"
+
 [tasks.dev]
-run = "npm run build && go run ./cmd/vibe-cooking"
+run = "npm --prefix web run build && go run ./cmd/vibe-cooking"
 env = { ACTION_API_TOKEN = "development-token-32-characters-long", PUBLIC_BASE_URL = "http://localhost:8080" }
 
 [tasks."test:go"]
 run = "go test ./..."
 
 [tasks."test:web"]
-run = "npm test -- --run"
+run = "npm --prefix web test -- --run"
 
 [tasks.build]
-run = "npm ci && npm run build && go build -o bin/vibe-cooking ./cmd/vibe-cooking"
+run = "npm --prefix web ci && npm --prefix web run build && go build -o bin/vibe-cooking ./cmd/vibe-cooking"

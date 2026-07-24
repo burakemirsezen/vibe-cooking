@@ -7,6 +7,6 @@
 *.pfx
 bin
 data
-node_modules
+**/node_modules
 web/dist
 *.tsbuildinfo

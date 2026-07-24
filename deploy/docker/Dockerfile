@@ -1,9 +1,8 @@
 FROM node:26.3.0-alpine3.23 AS web
-WORKDIR /src
-COPY package.json package-lock.json ./
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
 RUN npm ci
-COPY tsconfig.json tsconfig.app.json tsconfig.node.json vite.config.ts ./
-COPY web ./web
+COPY web ./
 RUN npm run build
 
 FROM golang:1.26.5-alpine3.23 AS build
