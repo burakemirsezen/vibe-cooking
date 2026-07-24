@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -43,6 +44,195 @@ func TestFileStoreCreatesAndReadsRecipe(t *testing.T) {
 	}
 	if got.ID != recipe.ID || got.Title != recipe.Title {
 		t.Fatalf("Get() = %#v, want created recipe", got)
+	}
+}
+
+func TestFileStoreCreatesBilingualRecipeWithNutrition(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	input := CreateRecipeInput{
+		Servings: 4,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{
+				Title:       "  Red lentil soup  ",
+				Summary:     "  A weeknight soup.  ",
+				Ingredients: []Ingredient{{Amount: "1", Unit: "cup", Name: "red lentils"}},
+				Steps:       []string{" Simmer until soft. "},
+				Tags:        []string{"Soup", "Weeknight"},
+				ImageAlt:    "A bowl of red lentil soup",
+			},
+			TR: RecipeContent{
+				Title:       "  Kırmızı mercimek çorbası  ",
+				Summary:     "  Pratik bir çorba.  ",
+				Ingredients: []Ingredient{{Amount: "1", Unit: "su bardağı", Name: "kırmızı mercimek"}},
+				Steps:       []string{" Yumuşayana kadar pişirin. "},
+				Tags:        []string{"Çorba", "Pratik"},
+				ImageAlt:    "Bir kase kırmızı mercimek çorbası",
+			},
+		},
+		NutritionPerServing: &Nutrition{
+			CaloriesKcal:      280,
+			ProteinGrams:      16,
+			CarbohydrateGrams: 45,
+			FatGrams:          4,
+			FiberGrams:        12,
+		},
+	}
+
+	recipe, err := store.Create(input, nil)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if recipe.Title != "Red lentil soup" || recipe.Translations == nil || recipe.Translations.TR.Title != "Kırmızı mercimek çorbası" {
+		t.Fatalf("Recipe = %#v, want normalized bilingual content", recipe)
+	}
+	if recipe.NutritionPerServing == nil || recipe.NutritionPerServing.ProteinGrams != 16 {
+		t.Fatalf("NutritionPerServing = %#v", recipe.NutritionPerServing)
+	}
+	results, err := store.List("mercimek", "")
+	if err != nil || len(results) != 1 || results[0].ID != recipe.ID {
+		t.Fatalf("List() = %#v, error = %v, want Turkish match", results, err)
+	}
+	if summary := recipe.SummaryView(); summary.Translations == nil || summary.NutritionPerServing == nil {
+		t.Fatalf("SummaryView() = %#v, want translations and nutrition", summary)
+	}
+}
+
+func TestFileStoreLegacyUpdatePreservesBilingualFields(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Servings: 1,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Toast", Ingredients: []Ingredient{{Name: "bread"}}, Steps: []string{"Toast"}},
+			TR: RecipeContent{Title: "Kızarmış ekmek", Ingredients: []Ingredient{{Name: "ekmek"}}, Steps: []string{"Kızartın"}},
+		},
+		NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 3, CarbohydrateGrams: 18, FatGrams: 2, FiberGrams: 1},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	updated, err := store.Update(recipe.ID, UpdateRecipeInput{
+		ExpectedUpdatedAt: recipe.UpdatedAt,
+		Title:             "Buttered toast",
+		Ingredients:       []Ingredient{{Name: "bread"}, {Name: "butter"}},
+		Steps:             []string{"Toast", "Butter"},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if updated.Translations == nil || updated.Translations.EN.Title != "Buttered toast" || updated.Translations.TR.Title != "Kızarmış ekmek" || updated.NutritionPerServing == nil {
+		t.Fatalf("Update() = %#v, want preserved additive fields", updated)
+	}
+}
+
+func TestFileStoreUpdatesAltTextWhilePreservingImage(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Servings: 2,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}, ImageAlt: "Old alt"},
+			TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Kaynatın"}, ImageAlt: "Eski açıklama"},
+		},
+		NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 4, CarbohydrateGrams: 12, FatGrams: 4, FiberGrams: 2},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "Old alt", SourceType: "generated"})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	updated, err := store.Update(recipe.ID, UpdateRecipeInput{
+		ExpectedUpdatedAt: recipe.UpdatedAt,
+		Servings:          2,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}, ImageAlt: "New alt"},
+			TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Kaynatın"}, ImageAlt: "Yeni açıklama"},
+		},
+		NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 4, CarbohydrateGrams: 12, FatGrams: 4, FiberGrams: 2},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	reloaded, err := store.Get(recipe.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if updated.Image == nil || updated.Image.Alt != "New alt" || reloaded.Translations == nil || reloaded.Translations.EN.ImageAlt != "New alt" {
+		t.Fatalf("updated = %#v, reloaded = %#v", updated, reloaded)
+	}
+}
+
+func TestFileStorePreservesDetailsAcrossOlderWriterMutation(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Servings: 2,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}},
+			TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Kaynatın"}},
+		},
+		NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 4, CarbohydrateGrams: 12, FatGrams: 4, FiberGrams: 2},
+	}, nil)
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+
+	recipePath := filepath.Join(store.root, recipe.ID, "recipe.json")
+	data, err := os.ReadFile(recipePath)
+	if err != nil {
+		t.Fatalf("read recipe: %v", err)
+	}
+	var oldWriter map[string]any
+	if err := json.Unmarshal(data, &oldWriter); err != nil {
+		t.Fatalf("decode recipe: %v", err)
+	}
+	if _, exists := oldWriter["translations"]; exists {
+		t.Fatal("recipe.json contains v0.3 translations")
+	}
+	if _, exists := oldWriter["nutritionPerServing"]; exists {
+		t.Fatal("recipe.json contains v0.3 nutrition")
+	}
+	oldWriter["rating"] = "disliked"
+	oldWriter["title"] = "Old writer soup"
+	data, _ = json.MarshalIndent(oldWriter, "", "  ")
+	if err := os.WriteFile(recipePath, append(data, '\n'), 0o640); err != nil {
+		t.Fatalf("simulate old writer: %v", err)
+	}
+
+	recovered, err := store.Get(recipe.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if recovered.Title != "Old writer soup" || recovered.Rating != RatingDisliked || recovered.Translations == nil || recovered.Translations.EN.Title != "Old writer soup" || recovered.Translations.TR.Title != "Çorba" || recovered.NutritionPerServing == nil {
+		t.Fatalf("Get() = %#v, want sidecar details", recovered)
+	}
+}
+
+func TestFileStoreReadsPreV03RecipeJSON(t *testing.T) {
+	root := t.TempDir()
+	id := "00000000-0000-4000-8000-000000000001"
+	directory := filepath.Join(root, id)
+	if err := os.MkdirAll(directory, 0o750); err != nil {
+		t.Fatalf("create recipe directory: %v", err)
+	}
+	legacy := `{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "title": "Legacy soup",
+  "ingredients": [{"name": "stock"}],
+  "steps": ["Simmer"],
+  "rating": "liked",
+  "notes": [{"note": "Good", "cookedAt": "2026-07-24T12:00:00Z"}],
+  "createdAt": "2026-07-24T10:00:00Z",
+  "updatedAt": "2026-07-24T12:00:00Z"
+}
+`
+	if err := os.WriteFile(filepath.Join(directory, "recipe.json"), []byte(legacy), 0o640); err != nil {
+		t.Fatalf("write legacy recipe: %v", err)
+	}
+
+	recipe, err := NewFileStore(root).Get(id)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if recipe.Title != "Legacy soup" || recipe.Translations != nil || recipe.NutritionPerServing != nil || len(recipe.Notes) != 1 {
+		t.Fatalf("Get() = %#v, want intact legacy recipe", recipe)
 	}
 }
 
@@ -198,6 +388,13 @@ func TestFileStoreRejectsInvalidRecipes(t *testing.T) {
 		"missing title":       {Ingredients: []Ingredient{{Name: "salt"}}, Steps: []string{"Cook"}},
 		"missing ingredients": {Title: "Toast", Steps: []string{"Toast"}},
 		"missing steps":       {Title: "Toast", Ingredients: []Ingredient{{Name: "bread"}}},
+		"missing translation": {
+			Translations: &RecipeTranslations{EN: RecipeContent{Title: "Toast", Ingredients: []Ingredient{{Name: "bread"}}, Steps: []string{"Toast"}}},
+		},
+		"negative nutrition": {
+			Title: "Toast", Servings: 1, Ingredients: []Ingredient{{Name: "bread"}}, Steps: []string{"Toast"},
+			NutritionPerServing: &Nutrition{CaloriesKcal: -1},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := store.Create(input, nil); err == nil {

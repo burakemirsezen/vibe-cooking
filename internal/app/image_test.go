@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -74,5 +75,15 @@ func TestDownloadOpenAIImageRejectsUntrustedHost(t *testing.T) {
 func TestDetectImageExtensionRejectsInvalidData(t *testing.T) {
 	if _, ok := detectImageExtension([]byte("not an image")); ok {
 		t.Fatal("detectImageExtension() accepted invalid image data")
+	}
+}
+
+func TestOpenAIFileRefAcceptsSchemaStringPlaceholder(t *testing.T) {
+	var refs []OpenAIFileRef
+	if err := json.Unmarshal([]byte(`["file-123"]`), &refs); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+	if len(refs) != 1 || refs[0].ID != "file-123" {
+		t.Fatalf("refs = %#v", refs)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 const maxJSONBody = 100_000
@@ -21,6 +23,11 @@ type Server struct {
 	publicBaseURL string
 	imageSlots    chan struct{}
 	handler       http.Handler
+	cacheMu       sync.Mutex
+	readyAt       time.Time
+	readyErr      error
+	summariesAt   time.Time
+	summaries     []RecipeSummary
 }
 
 type apiError struct {
@@ -28,6 +35,36 @@ type apiError struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
+}
+
+type actionNutritionInput struct {
+	CaloriesKcal      *float64 `json:"caloriesKcal"`
+	ProteinGrams      *float64 `json:"proteinGrams"`
+	CarbohydrateGrams *float64 `json:"carbohydrateGrams"`
+	FatGrams          *float64 `json:"fatGrams"`
+	FiberGrams        *float64 `json:"fiberGrams"`
+}
+
+type actionCreateRecipeInput struct {
+	Translations        *RecipeTranslations   `json:"translations"`
+	NutritionPerServing *actionNutritionInput `json:"nutritionPerServing"`
+	Servings            int                   `json:"servings"`
+	PrepTimeMinutes     int                   `json:"prepTimeMinutes,omitempty"`
+	CookTimeMinutes     int                   `json:"cookTimeMinutes,omitempty"`
+	ImageSourceType     string                `json:"imageSourceType,omitempty"`
+	OpenAIFileIDRefs    []OpenAIFileRef       `json:"openaiFileIdRefs,omitempty"`
+}
+
+type actionUpdateRecipeInput struct {
+	ExpectedUpdatedAt   time.Time             `json:"expectedUpdatedAt"`
+	Translations        *RecipeTranslations   `json:"translations"`
+	NutritionPerServing *actionNutritionInput `json:"nutritionPerServing"`
+	Servings            int                   `json:"servings"`
+	PrepTimeMinutes     int                   `json:"prepTimeMinutes,omitempty"`
+	CookTimeMinutes     int                   `json:"cookTimeMinutes,omitempty"`
+	ImageSourceType     string                `json:"imageSourceType,omitempty"`
+	OpenAIFileIDRefs    []OpenAIFileRef       `json:"openaiFileIdRefs,omitempty"`
+	RemoveImage         bool                  `json:"removeImage,omitempty"`
 }
 
 func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *Server {
@@ -46,7 +83,6 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 	mux.HandleFunc("GET /readyz", server.ready)
 	mux.HandleFunc("GET /api/recipes", server.webListRecipes)
 	mux.HandleFunc("GET /api/recipes/{id}", server.webGetRecipe)
-	mux.HandleFunc("POST /api/recipes/{id}/feedback", server.webFeedback)
 	mux.HandleFunc("GET /media/{id}/{filename}", server.media)
 	mux.Handle("GET /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.listRecipes)))
 	mux.Handle("POST /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.createRecipe)))
@@ -75,7 +111,14 @@ func (s *Server) health(response http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) ready(response http.ResponseWriter, _ *http.Request) {
-	if err := s.store.Ready(); err != nil {
+	s.cacheMu.Lock()
+	if time.Since(s.readyAt) >= 5*time.Second {
+		s.readyErr = s.store.Ready()
+		s.readyAt = time.Now()
+	}
+	err := s.readyErr
+	s.cacheMu.Unlock()
+	if err != nil {
 		writeAPIError(response, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "recipe storage is not ready")
 		return
 	}
@@ -83,13 +126,17 @@ func (s *Server) ready(response http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) createRecipe(response http.ResponseWriter, request *http.Request) {
-	var input CreateRecipeInput
-	if !decodeJSON(response, request, &input) {
+	var actionInput actionCreateRecipeInput
+	if !decodeJSON(response, request, &actionInput) {
 		return
 	}
-	input.Title = strings.TrimSpace(input.Title)
-	input.Summary = strings.TrimSpace(input.Summary)
-	if err := validateCreateInput(input); err != nil {
+	input, err := actionInput.recipeInput()
+	if err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	input, err = prepareCreateInput(input)
+	if err != nil {
 		s.handleAPIError(response, err)
 		return
 	}
@@ -103,6 +150,7 @@ func (s *Server) createRecipe(response http.ResponseWriter, request *http.Reques
 		s.handleAPIError(response, err)
 		return
 	}
+	s.invalidatePublicCache()
 	writeJSON(response, http.StatusCreated, map[string]any{
 		"recipe": recipe,
 		"url":    s.recipeURL(recipe.ID),
@@ -168,13 +216,17 @@ func (s *Server) getRecipe(response http.ResponseWriter, request *http.Request) 
 }
 
 func (s *Server) updateRecipe(response http.ResponseWriter, request *http.Request) {
-	var input UpdateRecipeInput
-	if !decodeJSON(response, request, &input) {
+	var actionInput actionUpdateRecipeInput
+	if !decodeJSON(response, request, &actionInput) {
 		return
 	}
-	input.Title = strings.TrimSpace(input.Title)
-	input.Summary = strings.TrimSpace(input.Summary)
-	if err := validateCreateInput(input.recipeInput()); err != nil {
+	input, err := actionInput.recipeInput()
+	if err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	input, err = prepareUpdateInput(input)
+	if err != nil {
 		s.handleAPIError(response, err)
 		return
 	}
@@ -196,6 +248,7 @@ func (s *Server) updateRecipe(response http.ResponseWriter, request *http.Reques
 		s.handleAPIError(response, err)
 		return
 	}
+	s.invalidatePublicCache()
 	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe, "url": s.recipeURL(recipe.ID)})
 }
 
@@ -205,7 +258,64 @@ func (s *Server) deleteRecipe(response http.ResponseWriter, request *http.Reques
 		s.handleAPIError(response, err)
 		return
 	}
+	s.invalidatePublicCache()
 	writeJSON(response, http.StatusOK, map[string]string{"deletedId": id})
+}
+
+func validateActionRecipeContract(translations *RecipeTranslations, nutrition *Nutrition, servings int) error {
+	if translations == nil {
+		return &ValidationError{Message: "English and Turkish translations are required"}
+	}
+	if nutrition == nil {
+		return &ValidationError{Message: "estimated nutrition per serving is required"}
+	}
+	if servings <= 0 {
+		return &ValidationError{Message: "servings must be greater than zero"}
+	}
+	return nil
+}
+
+func (input actionCreateRecipeInput) recipeInput() (CreateRecipeInput, error) {
+	nutrition, err := input.NutritionPerServing.nutrition()
+	if err != nil {
+		return CreateRecipeInput{}, err
+	}
+	if err := validateActionRecipeContract(input.Translations, nutrition, input.Servings); err != nil {
+		return CreateRecipeInput{}, err
+	}
+	return CreateRecipeInput{
+		Translations: input.Translations, NutritionPerServing: nutrition,
+		Servings: input.Servings, PrepTimeMinutes: input.PrepTimeMinutes, CookTimeMinutes: input.CookTimeMinutes,
+		ImageSourceType: input.ImageSourceType, OpenAIFileIDRefs: input.OpenAIFileIDRefs,
+	}, nil
+}
+
+func (input actionUpdateRecipeInput) recipeInput() (UpdateRecipeInput, error) {
+	nutrition, err := input.NutritionPerServing.nutrition()
+	if err != nil {
+		return UpdateRecipeInput{}, err
+	}
+	if err := validateActionRecipeContract(input.Translations, nutrition, input.Servings); err != nil {
+		return UpdateRecipeInput{}, err
+	}
+	return UpdateRecipeInput{
+		ExpectedUpdatedAt: input.ExpectedUpdatedAt, Translations: input.Translations, NutritionPerServing: nutrition,
+		Servings: input.Servings, PrepTimeMinutes: input.PrepTimeMinutes, CookTimeMinutes: input.CookTimeMinutes,
+		ImageSourceType: input.ImageSourceType, OpenAIFileIDRefs: input.OpenAIFileIDRefs, RemoveImage: input.RemoveImage,
+	}, nil
+}
+
+func (input *actionNutritionInput) nutrition() (*Nutrition, error) {
+	if input == nil {
+		return nil, &ValidationError{Message: "estimated nutrition per serving is required"}
+	}
+	if input.CaloriesKcal == nil || input.ProteinGrams == nil || input.CarbohydrateGrams == nil || input.FatGrams == nil || input.FiberGrams == nil {
+		return nil, &ValidationError{Message: "all nutrition values are required"}
+	}
+	return &Nutrition{
+		CaloriesKcal: *input.CaloriesKcal, ProteinGrams: *input.ProteinGrams,
+		CarbohydrateGrams: *input.CarbohydrateGrams, FatGrams: *input.FatGrams, FiberGrams: *input.FiberGrams,
+	}, nil
 }
 
 func (s *Server) actionFeedback(response http.ResponseWriter, request *http.Request) {
@@ -218,6 +328,7 @@ func (s *Server) actionFeedback(response http.ResponseWriter, request *http.Requ
 		s.handleAPIError(response, err)
 		return
 	}
+	s.invalidatePublicCache()
 	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe, "url": s.recipeURL(recipe.ID)})
 }
 
@@ -298,16 +409,31 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 }
 
 func (s *Server) webListRecipes(response http.ResponseWriter, _ *http.Request) {
-	recipes, err := s.store.List("", "")
-	if err != nil {
-		s.handleAPIError(response, err)
-		return
+	s.cacheMu.Lock()
+	if time.Since(s.summariesAt) >= 30*time.Second || s.summaries == nil {
+		recipes, err := s.store.List("", "")
+		if err != nil {
+			s.cacheMu.Unlock()
+			s.handleAPIError(response, err)
+			return
+		}
+		s.summaries = make([]RecipeSummary, len(recipes))
+		for index, recipe := range recipes {
+			s.summaries[index] = recipe.SummaryView()
+		}
+		s.summariesAt = time.Now()
 	}
-	summaries := make([]RecipeSummary, len(recipes))
-	for index, recipe := range recipes {
-		summaries[index] = recipe.SummaryView()
-	}
+	summaries := s.summaries
+	s.cacheMu.Unlock()
+	response.Header().Set("Cache-Control", "public, max-age=30")
 	writeJSON(response, http.StatusOK, map[string]any{"recipes": summaries, "count": len(summaries)})
+}
+
+func (s *Server) invalidatePublicCache() {
+	s.cacheMu.Lock()
+	s.summariesAt = time.Time{}
+	s.summaries = nil
+	s.cacheMu.Unlock()
 }
 
 func (s *Server) webGetRecipe(response http.ResponseWriter, request *http.Request) {
@@ -316,19 +442,7 @@ func (s *Server) webGetRecipe(response http.ResponseWriter, request *http.Reques
 		s.handleAPIError(response, err)
 		return
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe})
-}
-
-func (s *Server) webFeedback(response http.ResponseWriter, request *http.Request) {
-	var input FeedbackInput
-	if !decodeJSON(response, request, &input) {
-		return
-	}
-	recipe, err := s.store.AddFeedback(request.PathValue("id"), input)
-	if err != nil {
-		s.handleAPIError(response, err)
-		return
-	}
+	response.Header().Set("Cache-Control", "public, max-age=30")
 	writeJSON(response, http.StatusOK, map[string]any{"recipe": recipe})
 }
 
@@ -338,10 +452,10 @@ func (s *Server) media(response http.ResponseWriter, request *http.Request) {
 		http.NotFound(response, request)
 		return
 	}
-	response.Header().Set("Cache-Control", "private, max-age=86400")
+	response.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeFile(response, request, path)
 }
 
 func (s *Server) recipeURL(id string) string {
-	return strings.TrimRight(s.publicBaseURL, "/") + "/recipes/" + id
+	return strings.TrimRight(s.publicBaseURL, "/") + "/en/recipes/" + id
 }

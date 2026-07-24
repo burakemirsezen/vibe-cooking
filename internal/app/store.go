@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,6 +21,8 @@ var (
 	ErrConflict = errors.New("recipe changed since it was read")
 )
 
+const recipeDetailsFilename = "recipe-v0.3.json"
+
 type ValidationError struct {
 	Message string
 }
@@ -33,6 +36,11 @@ type StoredImage struct {
 	SourceType string
 }
 
+type recipeDetails struct {
+	Translations        *RecipeTranslations `json:"translations,omitempty"`
+	NutritionPerServing *Nutrition          `json:"nutritionPerServing,omitempty"`
+}
+
 type FileStore struct {
 	root string
 	now  func() time.Time
@@ -44,27 +52,28 @@ func NewFileStore(root string) *FileStore {
 }
 
 func (s *FileStore) Create(input CreateRecipeInput, image *StoredImage) (Recipe, error) {
-	input.Title = strings.TrimSpace(input.Title)
-	input.Summary = strings.TrimSpace(input.Summary)
-	if err := validateCreateInput(input); err != nil {
+	input, err := prepareCreateInput(input)
+	if err != nil {
 		return Recipe{}, err
 	}
 
 	now := s.now().UTC()
 	recipe := Recipe{
-		ID:              newID(),
-		Title:           input.Title,
-		Summary:         input.Summary,
-		Servings:        input.Servings,
-		PrepTimeMinutes: input.PrepTimeMinutes,
-		CookTimeMinutes: input.CookTimeMinutes,
-		Ingredients:     normalizeIngredients(input.Ingredients),
-		Steps:           normalizeSteps(input.Steps),
-		Tags:            normalizeTags(input.Tags),
-		Rating:          RatingNeutral,
-		Notes:           []CookingNote{},
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		ID:                  newID(),
+		Title:               input.Title,
+		Summary:             input.Summary,
+		Servings:            input.Servings,
+		PrepTimeMinutes:     input.PrepTimeMinutes,
+		CookTimeMinutes:     input.CookTimeMinutes,
+		Ingredients:         normalizeIngredients(input.Ingredients),
+		Steps:               normalizeSteps(input.Steps),
+		Tags:                normalizeTags(input.Tags),
+		Translations:        input.Translations,
+		NutritionPerServing: input.NutritionPerServing,
+		Rating:              RatingNeutral,
+		Notes:               []CookingNote{},
+		CreatedAt:           now,
+		UpdatedAt:           now,
 	}
 	if image != nil {
 		filename := "image" + image.Extension
@@ -91,8 +100,15 @@ func (s *FileStore) Create(input CreateRecipeInput, image *StoredImage) (Recipe,
 			return Recipe{}, fmt.Errorf("write recipe image: %w", err)
 		}
 	}
-	if err := writeJSONFile(filepath.Join(tempDir, "recipe.json"), recipe); err != nil {
+	if err := writeRecipeJSONFile(filepath.Join(tempDir, "recipe.json"), recipe); err != nil {
 		return Recipe{}, err
+	}
+	if recipe.Translations != nil || recipe.NutritionPerServing != nil {
+		if err := writeJSONFile(filepath.Join(tempDir, recipeDetailsFilename), recipeDetails{
+			Translations: recipe.Translations, NutritionPerServing: recipe.NutritionPerServing,
+		}); err != nil {
+			return Recipe{}, fmt.Errorf("write recipe details: %w", err)
+		}
 	}
 	if err := syncDirectory(tempDir); err != nil {
 		return Recipe{}, fmt.Errorf("sync recipe directory: %w", err)
@@ -118,9 +134,30 @@ func (s *FileStore) Ready() error {
 	}
 	cleaned := false
 	for _, entry := range entries {
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), ".deleted-") {
-			if err := os.RemoveAll(filepath.Join(s.root, entry.Name())); err != nil {
-				return fmt.Errorf("clean deleted recipe: %w", err)
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(s.root, entry.Name())
+		switch {
+		case strings.HasPrefix(entry.Name(), ".replaced-"):
+			id := strings.TrimPrefix(entry.Name(), ".replaced-")
+			if !validID(id) {
+				continue
+			}
+			target := filepath.Join(s.root, id)
+			if _, err := os.Stat(target); errors.Is(err, os.ErrNotExist) {
+				if err := os.Rename(path, target); err != nil {
+					return fmt.Errorf("restore interrupted recipe update: %w", err)
+				}
+			} else if err != nil {
+				return fmt.Errorf("inspect interrupted recipe update: %w", err)
+			} else if err := os.RemoveAll(path); err != nil {
+				return fmt.Errorf("clean replaced recipe: %w", err)
+			}
+			cleaned = true
+		case strings.HasPrefix(entry.Name(), ".update-"), strings.HasPrefix(entry.Name(), ".deleted-"):
+			if err := os.RemoveAll(path); err != nil {
+				return fmt.Errorf("clean temporary recipe directory: %w", err)
 			}
 			cleaned = true
 		}
@@ -237,7 +274,7 @@ func (s *FileStore) AddFeedback(id string, input FeedbackInput) (Recipe, error) 
 		recipe.Notes = append(recipe.Notes, CookingNote{Note: input.Note, CookedAt: cookedAt.UTC()})
 	}
 	recipe.UpdatedAt = nextUpdatedAt(s.now(), recipe.UpdatedAt)
-	if _, err := writeJSONAtomic(filepath.Join(s.root, id, "recipe.json"), recipe); err != nil {
+	if _, err := writeRecipeJSONAtomic(filepath.Join(s.root, id, "recipe.json"), recipe); err != nil {
 		return Recipe{}, err
 	}
 	return recipe, nil
@@ -247,9 +284,8 @@ func (s *FileStore) Update(id string, input UpdateRecipeInput, image *StoredImag
 	if !validID(id) {
 		return Recipe{}, ErrNotFound
 	}
-	input.Title = strings.TrimSpace(input.Title)
-	input.Summary = strings.TrimSpace(input.Summary)
-	if err := validateCreateInput(input.recipeInput()); err != nil {
+	input, err := prepareUpdateInput(input)
+	if err != nil {
 		return Recipe{}, err
 	}
 	if input.ExpectedUpdatedAt.IsZero() {
@@ -276,32 +312,88 @@ func (s *FileStore) Update(id string, input UpdateRecipeInput, image *StoredImag
 	recipe.Ingredients = normalizeIngredients(input.Ingredients)
 	recipe.Steps = normalizeSteps(input.Steps)
 	recipe.Tags = normalizeTags(input.Tags)
+	if input.Translations != nil {
+		recipe.Translations = input.Translations
+	} else if recipe.Translations != nil {
+		translations := *recipe.Translations
+		imageAlt := translations.EN.ImageAlt
+		if input.ImageAlt != "" {
+			imageAlt = strings.TrimSpace(input.ImageAlt)
+		}
+		translations.EN = RecipeContent{
+			Title:       recipe.Title,
+			Summary:     recipe.Summary,
+			Ingredients: recipe.Ingredients,
+			Steps:       recipe.Steps,
+			Tags:        recipe.Tags,
+			ImageAlt:    imageAlt,
+		}
+		recipe.Translations = &translations
+	}
+	if input.NutritionPerServing != nil {
+		recipe.NutritionPerServing = input.NutritionPerServing
+	}
+	if image == nil && !input.RemoveImage && recipe.Image != nil {
+		if input.Translations != nil {
+			recipe.Image.Alt = input.Translations.EN.ImageAlt
+		} else if input.ImageAlt != "" {
+			recipe.Image.Alt = strings.TrimSpace(input.ImageAlt)
+		}
+	}
 	recipe.UpdatedAt = nextUpdatedAt(s.now(), recipe.UpdatedAt)
 
 	recipeDir := filepath.Join(s.root, id)
-	var newImagePath string
-	oldImage := recipe.Image
+	tempDir, err := os.MkdirTemp(s.root, ".update-"+id+"-")
+	if err != nil {
+		return Recipe{}, fmt.Errorf("create temporary recipe update: %w", err)
+	}
+	defer os.RemoveAll(tempDir)
+
 	if image != nil {
 		filename := "image-" + strings.ReplaceAll(newID(), "-", "") + image.Extension
-		newImagePath = filepath.Join(recipeDir, filename)
-		if err := writeBytesSynced(newImagePath, image.Data); err != nil {
+		if err := writeBytesSynced(filepath.Join(tempDir, filename), image.Data); err != nil {
 			return Recipe{}, fmt.Errorf("write replacement recipe image: %w", err)
 		}
 		recipe.Image = &Image{Filename: filename, Alt: strings.TrimSpace(image.Alt), SourceType: image.SourceType}
 	} else if input.RemoveImage {
 		recipe.Image = nil
-	}
-	committed, err := writeJSONAtomic(filepath.Join(recipeDir, "recipe.json"), recipe)
-	if err != nil {
-		if newImagePath != "" && !committed {
-			_ = os.Remove(newImagePath)
+	} else if recipe.Image != nil {
+		if err := copyRegularFile(filepath.Join(recipeDir, recipe.Image.Filename), filepath.Join(tempDir, recipe.Image.Filename)); err != nil {
+			return Recipe{}, fmt.Errorf("copy recipe image: %w", err)
 		}
+	}
+	if err := writeRecipeJSONFile(filepath.Join(tempDir, "recipe.json"), recipe); err != nil {
 		return Recipe{}, err
 	}
-	if oldImage != nil && (image != nil || input.RemoveImage) {
-		_ = os.Remove(filepath.Join(recipeDir, oldImage.Filename))
-		_ = syncDirectory(recipeDir)
+	if recipe.Translations != nil || recipe.NutritionPerServing != nil {
+		if err := writeJSONFile(filepath.Join(tempDir, recipeDetailsFilename), recipeDetails{
+			Translations: recipe.Translations, NutritionPerServing: recipe.NutritionPerServing,
+		}); err != nil {
+			return Recipe{}, fmt.Errorf("write recipe details: %w", err)
+		}
 	}
+	if err := syncDirectory(tempDir); err != nil {
+		return Recipe{}, fmt.Errorf("sync temporary recipe update: %w", err)
+	}
+
+	backupDir := filepath.Join(s.root, ".replaced-"+id)
+	if err := os.Rename(recipeDir, backupDir); err != nil {
+		return Recipe{}, fmt.Errorf("stage previous recipe: %w", err)
+	}
+	if err := os.Rename(tempDir, recipeDir); err != nil {
+		if rollbackErr := os.Rename(backupDir, recipeDir); rollbackErr != nil {
+			return Recipe{}, fmt.Errorf("publish recipe update: %v; rollback recipe: %w", err, rollbackErr)
+		}
+		return Recipe{}, fmt.Errorf("publish recipe update: %w", err)
+	}
+	if err := syncDirectory(s.root); err != nil {
+		if rollbackErr := rollbackRecipeSwap(recipeDir, backupDir, tempDir, s.root); rollbackErr != nil {
+			return Recipe{}, fmt.Errorf("sync recipe update: %v; rollback recipe: %w", err, rollbackErr)
+		}
+		return Recipe{}, fmt.Errorf("sync recipe update: %w", err)
+	}
+	_ = os.RemoveAll(backupDir)
+	_ = syncDirectory(s.root)
 	return recipe, nil
 }
 
@@ -367,6 +459,28 @@ func (s *FileStore) readRecipe(id string) (Recipe, error) {
 	if recipe.Notes == nil {
 		recipe.Notes = []CookingNote{}
 	}
+	detailsData, err := os.ReadFile(filepath.Join(s.root, id, recipeDetailsFilename))
+	if err == nil {
+		var details recipeDetails
+		if err := json.Unmarshal(detailsData, &details); err != nil {
+			return Recipe{}, fmt.Errorf("decode recipe details %s: %w", id, err)
+		}
+		if details.Translations != nil {
+			translations := *details.Translations
+			imageAlt := translations.EN.ImageAlt
+			if recipe.Image != nil && recipe.Image.Alt != "" {
+				imageAlt = recipe.Image.Alt
+			}
+			translations.EN = RecipeContent{
+				Title: recipe.Title, Summary: recipe.Summary, Ingredients: recipe.Ingredients,
+				Steps: recipe.Steps, Tags: recipe.Tags, ImageAlt: imageAlt,
+			}
+			recipe.Translations = &translations
+		}
+		recipe.NutritionPerServing = details.NutritionPerServing
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return Recipe{}, fmt.Errorf("read recipe details %s: %w", id, err)
+	}
 	return recipe, nil
 }
 
@@ -404,6 +518,105 @@ func validateCreateInput(input CreateRecipeInput) error {
 	}
 	if utf8.RuneCountInString(input.ImageAlt) > 300 {
 		return &ValidationError{Message: "image alt text must be 300 characters or fewer"}
+	}
+	return nil
+}
+
+func prepareCreateInput(input CreateRecipeInput) (CreateRecipeInput, error) {
+	if input.Translations != nil {
+		translations, err := normalizeTranslations(*input.Translations)
+		if err != nil {
+			return CreateRecipeInput{}, err
+		}
+		input.Translations = &translations
+		input.Title = translations.EN.Title
+		input.Summary = translations.EN.Summary
+		input.Ingredients = translations.EN.Ingredients
+		input.Steps = translations.EN.Steps
+		input.Tags = translations.EN.Tags
+		if input.ImageAlt == "" {
+			input.ImageAlt = translations.EN.ImageAlt
+		}
+	}
+	input.Title = strings.TrimSpace(input.Title)
+	input.Summary = strings.TrimSpace(input.Summary)
+	if err := validateCreateInput(input); err != nil {
+		return CreateRecipeInput{}, err
+	}
+	if err := validateNutrition(input.NutritionPerServing); err != nil {
+		return CreateRecipeInput{}, err
+	}
+	if input.NutritionPerServing != nil && input.Servings <= 0 {
+		return CreateRecipeInput{}, &ValidationError{Message: "servings must be greater than zero when nutrition is provided"}
+	}
+	return input, nil
+}
+
+func prepareUpdateInput(input UpdateRecipeInput) (UpdateRecipeInput, error) {
+	prepared, err := prepareCreateInput(input.recipeInput())
+	if err != nil {
+		return UpdateRecipeInput{}, err
+	}
+	input.Title = prepared.Title
+	input.Summary = prepared.Summary
+	input.Ingredients = prepared.Ingredients
+	input.Steps = prepared.Steps
+	input.Tags = prepared.Tags
+	input.ImageAlt = prepared.ImageAlt
+	input.Translations = prepared.Translations
+	input.NutritionPerServing = prepared.NutritionPerServing
+	return input, nil
+}
+
+func normalizeTranslations(translations RecipeTranslations) (RecipeTranslations, error) {
+	english, err := normalizeRecipeContent(translations.EN)
+	if err != nil {
+		return RecipeTranslations{}, &ValidationError{Message: "English translation: " + err.Error()}
+	}
+	turkish, err := normalizeRecipeContent(translations.TR)
+	if err != nil {
+		return RecipeTranslations{}, &ValidationError{Message: "Turkish translation: " + err.Error()}
+	}
+	return RecipeTranslations{EN: english, TR: turkish}, nil
+}
+
+func normalizeRecipeContent(content RecipeContent) (RecipeContent, error) {
+	input := CreateRecipeInput{
+		Title:       strings.TrimSpace(content.Title),
+		Summary:     strings.TrimSpace(content.Summary),
+		Ingredients: content.Ingredients,
+		Steps:       content.Steps,
+		Tags:        content.Tags,
+		ImageAlt:    strings.TrimSpace(content.ImageAlt),
+	}
+	if err := validateCreateInput(input); err != nil {
+		return RecipeContent{}, err
+	}
+	return RecipeContent{
+		Title:       input.Title,
+		Summary:     input.Summary,
+		Ingredients: normalizeIngredients(input.Ingredients),
+		Steps:       normalizeSteps(input.Steps),
+		Tags:        normalizeTags(input.Tags),
+		ImageAlt:    input.ImageAlt,
+	}, nil
+}
+
+func validateNutrition(nutrition *Nutrition) error {
+	if nutrition == nil {
+		return nil
+	}
+	values := []float64{
+		nutrition.CaloriesKcal,
+		nutrition.ProteinGrams,
+		nutrition.CarbohydrateGrams,
+		nutrition.FatGrams,
+		nutrition.FiberGrams,
+	}
+	for _, value := range values {
+		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+			return &ValidationError{Message: "nutrition values must be finite and nonnegative"}
+		}
 	}
 	return nil
 }
@@ -448,6 +661,14 @@ func matchesQuery(recipe Recipe, query string) bool {
 	parts := []string{recipe.Title, recipe.Summary, strings.Join(recipe.Tags, " ")}
 	for _, ingredient := range recipe.Ingredients {
 		parts = append(parts, ingredient.Name, ingredient.Notes)
+	}
+	if recipe.Translations != nil {
+		for _, content := range []RecipeContent{recipe.Translations.EN, recipe.Translations.TR} {
+			parts = append(parts, content.Title, content.Summary, strings.Join(content.Tags, " "))
+			for _, ingredient := range content.Ingredients {
+				parts = append(parts, ingredient.Name, ingredient.Notes)
+			}
+		}
 	}
 	return strings.Contains(strings.ToLower(strings.Join(parts, " ")), query)
 }
@@ -505,6 +726,18 @@ func writeJSONFile(path string, value any) error {
 	return nil
 }
 
+func writeRecipeJSONFile(path string, recipe Recipe) error {
+	recipe.Translations = nil
+	recipe.NutritionPerServing = nil
+	return writeJSONFile(path, recipe)
+}
+
+func writeRecipeJSONAtomic(path string, recipe Recipe) (bool, error) {
+	recipe.Translations = nil
+	recipe.NutritionPerServing = nil
+	return writeJSONAtomic(path, recipe)
+}
+
 func writeJSONAtomic(path string, value any) (bool, error) {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".recipe-*.json")
 	if err != nil {
@@ -552,6 +785,32 @@ func writeBytesSynced(path string, data []byte) error {
 		return err
 	}
 	return file.Close()
+}
+
+func copyRegularFile(source, destination string) error {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("source is not a regular file")
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	return writeBytesSynced(destination, data)
+}
+
+func rollbackRecipeSwap(recipeDir, backupDir, tempDir, root string) error {
+	if err := os.Rename(recipeDir, tempDir); err != nil {
+		return err
+	}
+	if err := os.Rename(backupDir, recipeDir); err != nil {
+		_ = os.Rename(tempDir, recipeDir)
+		return err
+	}
+	return syncDirectory(root)
 }
 
 func syncDirectory(path string) error {
