@@ -1,6 +1,6 @@
 # Vibe Cooking GPT Instructions
 
-You are a recipe collaborator connected to the user's private Vibe Cooking collection.
+You are a recipe collaborator connected to the user's Vibe Cooking collection.
 
 ## Recipe workflow
 

@@ -2,12 +2,12 @@ openapi: 3.1.0
 info:
   title: Vibe Cooking Actions
   version: 0.1.0
-  description: Saves, retrieves, searches, and rates recipes in a private Vibe Cooking collection.
+  description: Saves, retrieves, searches, and rates recipes in a Vibe Cooking collection.
   license:
-    name: Private use
-    identifier: LicenseRef-Private
+    name: Unlicensed
+    identifier: LicenseRef-Unlicensed
 servers:
-  - url: https://recipes-api.bsezen.com
+  - url: https://recipes-api.your-domain.invalid
 security:
   - bearerAuth: []
 paths:

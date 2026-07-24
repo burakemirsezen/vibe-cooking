@@ -5,7 +5,7 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 ## What it does
 
 - Saves finalized recipes through authenticated GPT Actions
-- Stores each recipe as portable JSON on disk or NFS
+- Stores each recipe as portable JSON files
 - Saves one ChatGPT-generated or user-uploaded image beside the recipe
 - Searches and filters locally in a responsive React interface
 - Records liked, neutral, or disliked verdicts and dated cooking notes
@@ -15,8 +15,8 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 ## Architecture
 
 ```text
-ChatGPT -> public Action API -> Go server -> NFS
-Browser -> React app -> Go API -> NFS
+ChatGPT -> Action API -> Go server -> storage
+Browser -> React app -> Go API -> storage
 ```
 
 The React application is compiled by Vite and embedded into the Go binary. Node is needed for builds and local frontend development, but no Node process runs in production.
@@ -38,7 +38,7 @@ Recipes use this layout:
     image.webp
 ```
 
-The file store uses temporary files and same-filesystem renames. Deploy one replica with a `Recreate` strategy when the data directory is an NFS mount.
+The file store uses temporary files and same-filesystem renames. Run one replica unless the storage layer is given cross-process coordination.
 
 ## Quick start
 
@@ -57,9 +57,9 @@ For React hot reload, run `go run ./cmd/vibe-cooking` and `npm --prefix web run 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `LISTEN_ADDRESS` | `:8080` | Go HTTP listen address |
-| `DATA_DIR` | `./data` | Recipe and image directory; mount NFS here in production |
+| `DATA_DIR` | `./data` | Persistent recipe and image directory |
 | `ACTION_API_TOKEN` | unset | Bearer token for `/api/actions/*`; at least 32 characters |
-| `PUBLIC_BASE_URL` | unset | Browser origin returned to ChatGPT, such as `https://recipes.bsezen.com` |
+| `PUBLIC_BASE_URL` | unset | Browser origin returned to ChatGPT, such as `https://recipes.example.com` |
 
 There is no built-in user or browser authentication. The GPT Action endpoints under `/api/actions/*` are protected by the bearer token; place the rest of the app behind whichever access control you prefer.
 
@@ -69,7 +69,7 @@ Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is s
 
 1. Deploy the app behind HTTPS and set a dedicated `ACTION_API_TOKEN`.
 2. Create a custom GPT, enable image generation, and paste [`docs/gpt-instructions.md`](docs/gpt-instructions.md) into its instructions.
-3. Add [`docs/openapi.yaml`](docs/openapi.yaml) as an Action and configure its authentication as API key, Bearer, using the same token.
+3. Replace the example server URL in [`docs/openapi.yaml`](docs/openapi.yaml), add it as an Action, and configure authentication as API key, Bearer, using the same token.
 
 OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, validates JPEG, PNG, or WebP signatures, caps images at 8 MB, and stores the file immediately.
 
