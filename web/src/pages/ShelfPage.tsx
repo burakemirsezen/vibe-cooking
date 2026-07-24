@@ -1,13 +1,13 @@
 import { useDeferredValue, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { getRecipes } from "../api";
+import { getRecipes, type RecipeListResult } from "../api";
 import { RecipeCard } from "../components/RecipeCard";
-import { filterRecipes } from "../filterRecipes";
 import { messages, useLocale } from "../i18n";
-import type { RatingFilter, RecipeSummary } from "../types";
+import type { RatingFilter, RecipeSort } from "../types";
 
-const ratingFilters: RatingFilter[] = ["all", "liked", "neutral", "disliked"];
+const ratingFilters: RatingFilter[] = ["all", "liked", "neutral", "disliked", "unrated"];
+const sortOptions: RecipeSort[] = ["updated", "latest-cooked", "most-cooked"];
 const pageSize = 12;
 
 function parseRating(value: string | null): RatingFilter {
@@ -19,26 +19,35 @@ function parsePage(value: string | null) {
   return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
+function parseSort(value: string | null): RecipeSort {
+  return sortOptions.includes(value as RecipeSort) ? (value as RecipeSort) : "updated";
+}
+
 export function ShelfPage() {
   const locale = useLocale();
   const copy = messages[locale];
   const [searchParams, setSearchParams] = useSearchParams();
-  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
+  const [result, setResult] = useState<RecipeListResult>({ recipes: [], count: 0, page: 1, pageSize, totalPages: 0 });
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const query = searchParams.get("query") ?? "";
   const rating = parseRating(searchParams.get("rating"));
   const page = parsePage(searchParams.get("page"));
+  const sort = parseSort(searchParams.get("sort"));
   const deferredQuery = useDeferredValue(query);
-  const matchingRecipes = filterRecipes(recipes, deferredQuery, rating, locale);
-  const totalPages = Math.max(1, Math.ceil(matchingRecipes.length / pageSize));
-  const currentPage = Math.min(page, totalPages);
-  const visibleRecipes = matchingRecipes.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   useEffect(() => {
     const controller = new AbortController();
-    getRecipes(controller.signal)
-      .then(setRecipes)
+    setIsLoading(true);
+    setHasError(false);
+    getRecipes({ locale, query: deferredQuery, rating, page, pageSize, sort }, controller.signal)
+      .then((nextResult) => {
+        setResult(nextResult);
+        if (nextResult.count > 0 && nextResult.page !== page) {
+          updateFilters(query, rating, nextResult.page, sort);
+        }
+      })
       .catch(() => {
         if (!controller.signal.aborted) setHasError(true);
       })
@@ -46,16 +55,18 @@ export function ShelfPage() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [deferredQuery, loadAttempt, locale, page, rating, sort]);
 
   useEffect(() => {
     document.title = `${copy.shelfEyebrow} | Vibe Cooking`;
-  }, [copy.shelfEyebrow]);
+    document.querySelector('meta[name="description"]')?.setAttribute("content", copy.description);
+  }, [copy.description, copy.shelfEyebrow]);
 
-  function updateFilters(nextQuery: string, nextRating: RatingFilter, nextPage = 1) {
+  function updateFilters(nextQuery: string, nextRating: RatingFilter, nextPage = 1, nextSort = sort) {
     const next = new URLSearchParams();
     if (nextQuery) next.set("query", nextQuery);
     if (nextRating !== "all") next.set("rating", nextRating);
+    if (nextSort !== "updated") next.set("sort", nextSort);
     if (nextPage > 1) next.set("page", String(nextPage));
     setSearchParams(next, { replace: true });
   }
@@ -68,9 +79,9 @@ export function ShelfPage() {
           <h1>{copy.shelfTitle}</h1>
           <p className="lede">{copy.shelfIntro}</p>
         </div>
-        <div className="recipe-count" aria-label={`${matchingRecipes.length} recipes`}>
-          <strong>{matchingRecipes.length}</strong>
-          <span>{matchingRecipes.length === 1 ? copy.recipe : copy.recipes}</span>
+        <div className="recipe-count" aria-label={copy.recipeCount(result.count)}>
+          <strong>{result.count}</strong>
+          <span>{result.count === 1 ? copy.recipe : copy.recipes}</span>
         </div>
       </section>
 
@@ -100,24 +111,39 @@ export function ShelfPage() {
             </button>
           ))}
         </div>
+        <div className="sort-control">
+          <label htmlFor="recipe-sort">{copy.sortRecipes}</label>
+          <select
+            id="recipe-sort"
+            value={sort}
+            onChange={(event) => updateFilters(query, rating, 1, event.target.value as RecipeSort)}
+          >
+            <option value="updated">{copy.updated}</option>
+            <option value="latest-cooked">{copy.latestCooked}</option>
+            <option value="most-cooked">{copy.mostCooked}</option>
+          </select>
+        </div>
       </section>
 
       {hasError ? (
-        <p className="status-message status-error" role="alert">{copy.shelfLoadError}</p>
+        <section className="status-message status-error">
+          <p role="alert">{copy.shelfLoadError}</p>
+          <button className="text-button" type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{copy.retry}</button>
+        </section>
       ) : isLoading ? (
         <section className="recipe-grid loading-grid" aria-label={copy.loadingRecipes} aria-busy="true">
           {Array.from({ length: 5 }, (_, index) => <div className="recipe-skeleton" key={index} />)}
         </section>
-      ) : visibleRecipes.length ? (
+      ) : result.recipes.length ? (
         <>
           <section className="recipe-grid" aria-label={copy.recipeResults}>
-            {visibleRecipes.map((recipe) => <RecipeCard recipe={recipe} key={recipe.id} />)}
+            {result.recipes.map((recipe) => <RecipeCard recipe={recipe} key={recipe.id} />)}
           </section>
-          {totalPages > 1 ? (
+          {result.totalPages > 1 ? (
             <nav className="pagination" aria-label={copy.recipePages}>
-              <button type="button" disabled={currentPage === 1} onClick={() => updateFilters(query, rating, currentPage - 1)}>{copy.previousPage}</button>
-              <span>{copy.page} {currentPage} {copy.of} {totalPages}</span>
-              <button type="button" disabled={currentPage === totalPages} onClick={() => updateFilters(query, rating, currentPage + 1)}>{copy.nextPage}</button>
+              <button type="button" disabled={result.page === 1} onClick={() => updateFilters(query, rating, result.page - 1, sort)}>{copy.previousPage}</button>
+              <span>{copy.page} {result.page} {copy.of} {result.totalPages}</span>
+              <button type="button" disabled={result.page === result.totalPages} onClick={() => updateFilters(query, rating, result.page + 1, sort)}>{copy.nextPage}</button>
             </nav>
           ) : null}
         </>

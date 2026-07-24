@@ -5,7 +5,7 @@ import { Layout } from "./components/Layout";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { RecipePage } from "./pages/RecipePage";
 import { ShelfPage } from "./pages/ShelfPage";
-import { isLocale, messages } from "./i18n";
+import { isLocale } from "./i18n";
 
 export function App() {
   return (
@@ -44,7 +44,6 @@ function LocaleBoundary() {
   useEffect(() => {
     if (validLocale) {
       document.documentElement.lang = locale;
-      document.querySelector('meta[name="description"]')?.setAttribute("content", messages[locale].description);
     }
   }, [locale, validLocale]);
 

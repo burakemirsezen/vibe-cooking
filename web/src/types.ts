@@ -1,5 +1,6 @@
 export type Rating = "liked" | "neutral" | "disliked";
-export type RatingFilter = Rating | "all";
+export type RatingFilter = Rating | "unrated" | "all";
+export type RecipeSort = "updated" | "latest-cooked" | "most-cooked";
 
 export interface Ingredient {
   amount?: string;
@@ -10,6 +11,7 @@ export interface Ingredient {
 
 export interface RecipeImage {
   filename: string;
+  thumbnailFilename?: string;
   alt: string;
   sourceType: "generated" | "uploaded";
   sourceUrl?: string;
@@ -67,8 +69,11 @@ export interface Recipe {
   translations?: RecipeTranslations;
   nutritionPerServing?: Nutrition;
   rating: Rating;
+  hasRating?: boolean;
   notes: CookingNote[];
   image?: RecipeImage;
+  timesCooked?: number;
+  lastCookedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

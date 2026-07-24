@@ -71,6 +71,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RecipeResponse"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ImageBusy"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -168,6 +172,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "503":
+          $ref: "#/components/responses/ImageBusy"
   /api/actions/recipes/{id}/feedback:
     post:
       operationId: addRecipeFeedback
@@ -201,6 +207,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
 components:
   securitySchemes:
     bearerAuth:
@@ -233,6 +241,8 @@ components:
       required: [filename, alt, sourceType]
       properties:
         filename:
+          type: string
+        thumbnailFilename:
           type: string
         alt:
           type: string
@@ -312,7 +322,7 @@ components:
           minimum: 0
     Recipe:
       type: object
-      required: [id, title, ingredients, steps, rating, notes, createdAt, updatedAt]
+      required: [id, title, ingredients, steps, rating, hasRating, notes, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -345,6 +355,9 @@ components:
           $ref: "#/components/schemas/NutritionPerServing"
         rating:
           $ref: "#/components/schemas/Rating"
+        hasRating:
+          type: boolean
+          description: True when a verdict was explicitly recorded. Legacy neutral recipes are unrated.
         notes:
           type: array
           items:
@@ -470,6 +483,31 @@ components:
             $ref: "#/components/schemas/Error"
     NotFound:
       description: Recipe was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalServerError:
+      description: The request failed before its change was committed (INTERNAL_ERROR), or the change is visible but its durable commit status is unknown (COMMIT_STATUS_UNKNOWN). For COMMIT_STATUS_UNKNOWN, fetch current state before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internalError:
+              summary: The request was not completed
+              value:
+                error:
+                  code: INTERNAL_ERROR
+                  message: the request could not be completed
+            commitStatusUnknown:
+              summary: The change may already be saved
+              value:
+                error:
+                  code: COMMIT_STATUS_UNKNOWN
+                  message: the change may already be saved; fetch current state before retrying
+    ImageBusy:
+      description: Image processing capacity is busy. Retry the request later.
       content:
         application/json:
           schema:

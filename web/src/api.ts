@@ -1,4 +1,4 @@
-import type { Recipe, RecipeSummary } from "./types";
+import type { Locale, RatingFilter, Recipe, RecipeSort, RecipeSummary } from "./types";
 
 interface APIErrorBody {
   error?: {
@@ -35,9 +35,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function getRecipes(signal?: AbortSignal): Promise<RecipeSummary[]> {
-  const result = await request<{ recipes: RecipeSummary[] }>("/api/recipes", { signal });
-  return result.recipes;
+export interface RecipeListResult {
+  recipes: RecipeSummary[];
+  count: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+interface RecipeListQuery {
+  locale: Locale;
+  query: string;
+  rating: RatingFilter;
+  page: number;
+  pageSize: number;
+  sort: RecipeSort;
+}
+
+export async function getRecipes(query: RecipeListQuery, signal?: AbortSignal): Promise<RecipeListResult> {
+  const search = new URLSearchParams({ locale: query.locale });
+  if (query.query) search.set("query", query.query);
+  if (query.rating !== "all") search.set("rating", query.rating);
+  search.set("page", String(query.page));
+  search.set("pageSize", String(query.pageSize));
+  search.set("sort", query.sort);
+  return request<RecipeListResult>(`/api/recipes?${search}`, { signal });
 }
 
 export async function getRecipe(id: string, signal?: AbortSignal): Promise<Recipe> {

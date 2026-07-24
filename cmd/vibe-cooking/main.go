@@ -14,26 +14,31 @@ import (
 )
 
 func main() {
-	if err := run(); err != nil {
-		slog.Error("server stopped", "error", err)
+	if err := run(os.Args[1:]...); err != nil {
+		slog.Error("vibe cooking stopped", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func run(args ...string) error {
+	if len(args) > 0 {
+		if len(args) != 2 || args[0] != "backup" {
+			return errors.New("usage: vibe-cooking backup <destination.zip>")
+		}
+		return writeBackup(envOrDefault("DATA_DIR", "./data"), args[1])
+	}
 	address := envOrDefault("LISTEN_ADDRESS", ":8080")
 	dataDir := envOrDefault("DATA_DIR", "./data")
 	actionToken := strings.TrimSpace(os.Getenv("ACTION_API_TOKEN"))
 	if actionToken != "" && len(actionToken) < 32 {
 		return errors.New("ACTION_API_TOKEN must contain at least 32 characters")
 	}
-	publicBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "/")
-	if actionToken != "" {
-		parsed, err := url.Parse(publicBaseURL)
-		isLocal := parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1"
-		if err != nil || parsed.Host == "" || parsed.Scheme != "https" && !(isLocal && parsed.Scheme == "http") {
-			return errors.New("PUBLIC_BASE_URL must be an absolute HTTPS URL when actions are enabled")
-		}
+	publicBaseURL, err := parsePublicBaseURL(os.Getenv("PUBLIC_BASE_URL"))
+	if err != nil {
+		return err
+	}
+	if actionToken != "" && publicBaseURL == "" {
+		return errors.New("PUBLIC_BASE_URL must be set when actions are enabled")
 	}
 
 	handler := app.NewServer(app.NewFileStore(dataDir), actionToken, nil)
@@ -51,6 +56,26 @@ func run() error {
 		return fmt.Errorf("serve HTTP: %w", err)
 	}
 	return nil
+}
+
+func parsePublicBaseURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || !parsed.IsAbs() || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" || parsed.Opaque != "" || parsed.Path != "" && parsed.Path != "/" {
+		return "", errors.New("PUBLIC_BASE_URL must be an HTTPS origin without a path, query, fragment, or credentials")
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || strings.HasSuffix(parsed.Host, ":") {
+		return "", errors.New("PUBLIC_BASE_URL must contain a valid host")
+	}
+	isLocal := host == "localhost" || host == "127.0.0.1" || host == "::1"
+	if parsed.Scheme != "https" && !(parsed.Scheme == "http" && isLocal) {
+		return "", errors.New("PUBLIC_BASE_URL must use HTTPS (HTTP is allowed only for loopback development)")
+	}
+	return parsed.Scheme + "://" + parsed.Host, nil
 }
 
 func envOrDefault(name, fallback string) string {

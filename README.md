@@ -9,7 +9,7 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 - Shows estimated calories, protein, carbohydrates, fat, and fiber per serving
 - Stores each recipe as portable JSON files
 - Saves one ChatGPT-generated or user-uploaded image beside the recipe
-- Searches and filters locally in a responsive React interface
+- Searches, filters, sorts, and paginates through a responsive React interface
 - Publishes a read-only recipe shelf with shareable language-specific links
 - Records liked, neutral, or disliked verdicts and dated cooking notes through ChatGPT
 - Runs as one Go process with an embedded production frontend
@@ -39,9 +39,10 @@ Recipes use this layout:
     recipe.json
     recipe-v0.3.json
     image.webp
+    thumbnail.jpg
 ```
 
-`recipe.json` keeps the English-compatible recipe record. `recipe-v0.3.json` mirrors bilingual content and nutrition so an older binary can update ratings or notes without erasing newer fields.
+`recipe.json` keeps the English-compatible recipe record. `recipe-v0.3.json` mirrors bilingual content, nutrition, and the explicit-rating marker so legacy neutral records remain distinguishable from explicitly neutral ratings.
 
 The file store uses temporary files and same-filesystem renames. Run one replica unless the storage layer is given cross-process coordination.
 
@@ -68,6 +69,21 @@ For React hot reload, run `go run ./cmd/vibe-cooking` and `npm --prefix web run 
 
 There is no built-in user or browser authentication. The browser surface is intentionally public and read-only; every mutation is restricted to the bearer-protected GPT Action endpoints under `/api/actions/*`.
 
+## Public recipe API
+
+`GET /api/recipes` returns localized recipe summaries using this read-only query contract:
+
+| Parameter | Values | Default |
+| --- | --- | --- |
+| `locale` | `en`, `tr` | `en` |
+| `query` | Up to 200 characters; searches the selected locale's title, summary, ingredients, and tags with Turkish-aware case normalization | empty |
+| `rating` | `liked`, `neutral`, `disliked`, `unrated` | all |
+| `page` | Positive integer | `1` |
+| `pageSize` | `1` to `50` | `12` |
+| `sort` | `updated`, `latest-cooked`, `most-cooked` | `updated` |
+
+The response is `{ "recipes": [...], "count": 42, "page": 1, "pageSize": 12, "totalPages": 4 }`. `count` is the total number of matching recipes. `neutral` includes only explicitly neutral recipes, while `unrated` selects recipes without an explicit verdict.
+
 ## ChatGPT setup
 
 Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is sufficient according to OpenAI's current GPT documentation.
@@ -77,7 +93,17 @@ Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is s
 3. Replace the example server URL in [`docs/openapi.yaml`](docs/openapi.yaml), add it as an Action, and configure authentication as API key, Bearer, using the same token.
 4. Set the Action privacy policy URL to the public URL for [`PRIVACY.md`](PRIVACY.md) in your repository.
 
-OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, validates JPEG, PNG, or WebP signatures, caps images at 8 MB, and stores the file immediately.
+OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, fully decodes JPEG, PNG, or WebP images, caps file size and decoded dimensions, and stores the original plus one JPEG thumbnail immediately.
+
+## Backup
+
+Stop the server before taking a raw backup so files cannot change while the archive is being written, then run:
+
+```sh
+vibe-cooking backup /path/to/vibe-cooking-backup.zip
+```
+
+The command refuses to overwrite an existing destination and excludes temporary directories and symlinks.
 
 ## Build and test
 

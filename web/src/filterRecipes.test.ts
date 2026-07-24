@@ -38,6 +38,14 @@ describe("filterRecipes", () => {
     expect(filterRecipes(recipes, "chicken", "neutral", "en")).toEqual([]);
   });
 
+  it("distinguishes an explicit neutral rating from an unrated recipe", () => {
+    const ratedNeutral = { ...recipes[1], hasRating: true };
+    const unrated = { ...recipes[1], id: "unrated", hasRating: false };
+
+    expect(filterRecipes([ratedNeutral, unrated], "", "neutral", "en").map((recipe) => recipe.id)).toEqual(["two"]);
+    expect(filterRecipes([ratedNeutral, unrated], "", "unrated", "en").map((recipe) => recipe.id)).toEqual(["unrated"]);
+  });
+
   it("searches only the selected translation with Turkish casing", () => {
     const bilingual: RecipeSummary = {
       ...recipes[0],

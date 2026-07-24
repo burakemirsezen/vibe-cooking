@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 const testActionToken = "0123456789abcdef0123456789abcdef"
@@ -136,7 +141,7 @@ func TestActionAPIUpdatesAndDeletesRecipe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	imageData := []byte("RIFF\x00\x00\x00\x00WEBP")
+	imageData := encodedPNG(t, 2, 2)
 	client := &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(imageData))}, nil
 	})}
@@ -176,6 +181,99 @@ func TestActionAPIUpdatesAndDeletesRecipe(t *testing.T) {
 
 	if deleteResponse.Code != http.StatusOK || !bytes.Contains(deleteResponse.Body.Bytes(), []byte(`"deletedId":"`+recipe.ID+`"`)) {
 		t.Fatalf("delete status = %d, body = %s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+}
+
+func TestPublicAPIReturnsRatingMarkerAndDerivedCookingFields(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, _ := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil)
+	cookedAt := time.Date(2026, 7, 24, 18, 0, 0, 0, time.UTC)
+	_, _ = store.AddFeedback(recipe.ID, FeedbackInput{Rating: RatingNeutral, Note: "Good", CookedAt: cookedAt})
+	server := NewServer(store, testActionToken, nil)
+
+	for _, path := range []string{"/api/recipes", "/api/recipes/" + recipe.ID} {
+		res := httptest.NewRecorder()
+		server.ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
+		if res.Code != http.StatusOK || !bytes.Contains(res.Body.Bytes(), []byte(`"hasRating":true`)) {
+			t.Fatalf("GET %s status=%d body=%s", path, res.Code, res.Body.String())
+		}
+		if path == "/api/recipes" && (!bytes.Contains(res.Body.Bytes(), []byte(`"timesCooked":1`)) || !bytes.Contains(res.Body.Bytes(), []byte(`"lastCookedAt":"2026-07-24T18:00:00Z"`))) {
+			t.Fatalf("summary body missing cooking fields: %s", res.Body.String())
+		}
+	}
+}
+
+func TestLocalizedRecipeHTMLMetadataAndTruthfulNotFound(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 1, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: `Fish & Chips <best>`, Summary: `Fast & crisp`, Ingredients: []Ingredient{{Name: "fish"}}, Steps: []string{"Cook"}},
+		TR: RecipeContent{Title: "Balık ve patates", Summary: "Çıtır tarif", Ingredients: []Ingredient{{Name: "balık"}}, Steps: []string{"Pişir"}},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+	server.SetPublicBaseURL("https://recipes.example.com")
+
+	res := httptest.NewRecorder()
+	server.ServeHTTP(res, httptest.NewRequest(http.MethodGet, "/tr/recipes/"+recipe.ID, nil))
+	body := res.Body.String()
+	for _, expected := range []string{
+		`<html lang="tr">`, `<title>Balık ve patates | Vibe Cooking</title>`,
+		`rel="canonical" href="https://recipes.example.com/tr/recipes/` + recipe.ID + `"`,
+		`property="og:title" content="Balık ve patates"`, `name="twitter:card" content="summary"`,
+	} {
+		if res.Code != http.StatusOK || !strings.Contains(body, expected) {
+			t.Fatalf("localized HTML status=%d missing %q: %s", res.Code, expected, body)
+		}
+	}
+
+	escaped := httptest.NewRecorder()
+	server.ServeHTTP(escaped, httptest.NewRequest(http.MethodGet, "/en/recipes/"+recipe.ID, nil))
+	if strings.Contains(escaped.Body.String(), `<best>`) || !strings.Contains(escaped.Body.String(), `Fish &amp; Chips &lt;best&gt;`) {
+		t.Fatalf("metadata was not escaped: %s", escaped.Body.String())
+	}
+
+	missing := httptest.NewRecorder()
+	server.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/en/recipes/00000000-0000-4000-8000-000000000099", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing recipe status=%d, want 404", missing.Code)
+	}
+}
+
+func TestLocalizedRecipeHTMLReturnsInternalErrorForCorruptRecipe(t *testing.T) {
+	root := t.TempDir()
+	id := "00000000-0000-4000-8000-000000000001"
+	if err := os.Mkdir(filepath.Join(root, id), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, id, "recipe.json"), []byte("{"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(NewFileStore(root), testActionToken, nil)
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/en/recipes/"+id, nil))
+
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, body = %s; want 500", response.Code, response.Body.String())
+	}
+}
+
+func TestDownloadRecipeImageReturnsBusyWithoutWaiting(t *testing.T) {
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	server.imageSlots <- struct{}{}
+	server.imageSlots <- struct{}{}
+	request := httptest.NewRequest(http.MethodPost, "/api/actions/recipes", nil)
+
+	_, err := server.downloadRecipeImage(request, []OpenAIFileRef{{DownloadLink: "https://files.oaiusercontent.com/image.png"}}, "", "uploaded")
+	if !errors.Is(err, ErrImageBusy) {
+		t.Fatalf("downloadRecipeImage() error = %v, want ErrImageBusy", err)
+	}
+	response := httptest.NewRecorder()
+	server.handleAPIError(response, err)
+	if response.Code != http.StatusServiceUnavailable || !bytes.Contains(response.Body.Bytes(), []byte(`"code":"IMAGE_BUSY"`)) {
+		t.Fatalf("busy status = %d, body = %s", response.Code, response.Body.String())
 	}
 }
 
@@ -224,6 +322,39 @@ func TestActionAPIRejectsOversizedBody(t *testing.T) {
 
 	if res.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d", res.Code, http.StatusRequestEntityTooLarge)
+	}
+}
+
+func TestActionAPIClassifiesUnknownCommitStatus(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	realSync := store.syncDirectory
+	store.syncDirectory = func(path string) error {
+		if path == store.root {
+			return errors.New("injected root sync failure")
+		}
+		return realSync(path)
+	}
+	server := NewServer(store, testActionToken, nil)
+	body, _ := json.Marshal(map[string]any{
+		"servings": 1,
+		"translations": &RecipeTranslations{
+			EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}},
+			TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Pişir"}},
+		},
+		"nutritionPerServing": &Nutrition{},
+	})
+	request := httptest.NewRequest(http.MethodPost, "/api/actions/recipes", bytes.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+testActionToken)
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusInternalServerError || !bytes.Contains(response.Body.Bytes(), []byte(`"code":"COMMIT_STATUS_UNKNOWN"`)) || !bytes.Contains(response.Body.Bytes(), []byte("fetch current state before retrying")) {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+	}
+	recipes, err := store.List("", "")
+	if err != nil || len(recipes) != 1 || recipes[0].Title != "Soup" {
+		t.Fatalf("List() = %#v, %v; want visibly committed recipe", recipes, err)
 	}
 }
 
@@ -296,6 +427,137 @@ func TestWebAPIListsStoredRecipe(t *testing.T) {
 	}
 	if bytes.Contains(res.Body.Bytes(), []byte(`"steps"`)) || bytes.Contains(res.Body.Bytes(), []byte(`"notes"`)) {
 		t.Fatalf("shelf response contains full recipe fields: %s", res.Body.String())
+	}
+}
+
+func TestWebAPIQueriesLocalizedSummariesWithPagination(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	createdAt := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	store.now = func() time.Time { return createdAt }
+	first, err := store.Create(CreateRecipeInput{Servings: 1, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Wet burger", Summary: "An Istanbul classic", Ingredients: []Ingredient{{Name: "beef"}}, Steps: []string{"Cook"}},
+		TR: RecipeContent{Title: "Islak hamburger", Summary: "İstanbul klasiği", Ingredients: []Ingredient{{Name: "kıyma"}}, Steps: []string{"Pişir"}},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.now = func() time.Time { return createdAt.Add(time.Hour) }
+	second, err := store.Create(CreateRecipeInput{Servings: 1, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Stuffed pepper", Summary: "Rice filling", Ingredients: []Ingredient{{Name: "pepper"}}, Steps: []string{"Bake"}},
+		TR: RecipeContent{Title: "Biber dolması", Summary: "Pirinçli iç", Ingredients: []Ingredient{{Name: "biber"}}, Steps: []string{"Pişir"}},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.now = func() time.Time { return createdAt.Add(2 * time.Hour) }
+	if _, err := store.AddFeedback(first.ID, FeedbackInput{Rating: RatingNeutral, Note: "First", CookedAt: createdAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddFeedback(first.ID, FeedbackInput{Note: "Latest", CookedAt: createdAt.Add(24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+
+	server := NewServer(store, testActionToken, nil)
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/recipes?locale=tr&query=ISLAK&rating=neutral&page=1&pageSize=1&sort=most-cooked", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	var result struct {
+		Recipes    []RecipeSummary `json:"recipes"`
+		Count      int             `json:"count"`
+		Page       int             `json:"page"`
+		PageSize   int             `json:"pageSize"`
+		TotalPages int             `json:"totalPages"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Recipes) != 1 || result.Recipes[0].ID != first.ID || result.Count != 1 || result.Page != 1 || result.PageSize != 1 || result.TotalPages != 1 {
+		t.Fatalf("result = %#v", result)
+	}
+	sorted := httptest.NewRecorder()
+	server.ServeHTTP(sorted, httptest.NewRequest(http.MethodGet, "/api/recipes?locale=tr&page=1&pageSize=1&sort=most-cooked", nil))
+	if sorted.Code != http.StatusOK || !bytes.Contains(sorted.Body.Bytes(), []byte(`"id":"`+first.ID+`"`)) || !bytes.Contains(sorted.Body.Bytes(), []byte(`"count":2`)) || !bytes.Contains(sorted.Body.Bytes(), []byte(`"totalPages":2`)) {
+		t.Fatalf("sorted status=%d body=%s", sorted.Code, sorted.Body.String())
+	}
+
+	unrated := httptest.NewRecorder()
+	server.ServeHTTP(unrated, httptest.NewRequest(http.MethodGet, "/api/recipes?locale=en&rating=unrated&sort=updated", nil))
+	if unrated.Code != http.StatusOK || !bytes.Contains(unrated.Body.Bytes(), []byte(`"id":"`+second.ID+`"`)) || bytes.Contains(unrated.Body.Bytes(), []byte(`"id":"`+first.ID+`"`)) {
+		t.Fatalf("unrated status=%d body=%s", unrated.Code, unrated.Body.String())
+	}
+
+	english := httptest.NewRecorder()
+	server.ServeHTTP(english, httptest.NewRequest(http.MethodGet, "/api/recipes?locale=en&query=islak", nil))
+	if english.Code != http.StatusOK || !bytes.Contains(english.Body.Bytes(), []byte(`"count":0`)) {
+		t.Fatalf("English search should not inspect Turkish content: status=%d body=%s", english.Code, english.Body.String())
+	}
+}
+
+func TestWebAPIClampsPagePastLastPage(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	for index := range 2 {
+		store.now = func() time.Time { return time.Date(2026, 7, 24, 12, index, 0, 0, time.UTC) }
+		if _, err := store.Create(CreateRecipeInput{Title: fmt.Sprintf("Recipe %d", index+1), Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := NewServer(store, testActionToken, nil)
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/recipes?page=99&pageSize=1", nil))
+
+	var result struct {
+		Recipes    []RecipeSummary `json:"recipes"`
+		Page       int             `json:"page"`
+		TotalPages int             `json:"totalPages"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || result.Page != 2 || result.TotalPages != 2 || len(result.Recipes) != 1 {
+		t.Fatalf("status=%d result=%#v, want populated final page", response.Code, result)
+	}
+}
+
+func TestWebAPIQueryValidationAndDefaults(t *testing.T) {
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	for _, path := range []string{
+		"/api/recipes?locale=de",
+		"/api/recipes?rating=maybe",
+		"/api/recipes?page=0",
+		"/api/recipes?pageSize=51",
+		"/api/recipes?sort=popular",
+		"/api/recipes?query=" + strings.Repeat("a", 201),
+	} {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("GET %s status=%d body=%s", path, response.Code, response.Body.String())
+		}
+	}
+
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/recipes", nil))
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"page":1`)) || !bytes.Contains(response.Body.Bytes(), []byte(`"pageSize":12`)) || !bytes.Contains(response.Body.Bytes(), []byte(`"totalPages":0`)) {
+		t.Fatalf("default response status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestWebAPIRecipeSortsUseRecipeIDAsFinalTieBreaker(t *testing.T) {
+	updatedAt := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
+	lastCookedAt := updatedAt.Add(-time.Hour)
+	for _, order := range []string{"updated", "latest-cooked", "most-cooked"} {
+		recipes := []RecipeSummary{
+			{ID: "b", UpdatedAt: updatedAt, TimesCooked: 1, LastCookedAt: &lastCookedAt},
+			{ID: "a", UpdatedAt: updatedAt, TimesCooked: 1, LastCookedAt: &lastCookedAt},
+		}
+		sortRecipeSummaries(recipes, order)
+		if recipes[0].ID != "a" {
+			t.Fatalf("sort %q = %#v, want ID tie-breaker", order, recipes)
+		}
 	}
 }
 

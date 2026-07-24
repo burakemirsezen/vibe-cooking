@@ -7,7 +7,8 @@ RUN npm run build
 
 FROM golang:1.26.5-alpine3.23 AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY web/embed.go ./web/embed.go

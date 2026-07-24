@@ -1,6 +1,7 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { messages, useLocale } from "../i18n";
+import { localizeShelfState } from "../navigationState";
 
 export function Layout() {
   const locale = useLocale();
@@ -19,9 +20,9 @@ export function Layout() {
           <strong>Vibe Cooking</strong>
         </Link>
         <nav className="language-switch" aria-label={copy.languages}>
-          <Link to={languagePath("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>EN</Link>
+          <Link to={languagePath("en")} state={localizeShelfState(location.state, "en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>EN</Link>
           <span aria-hidden="true">/</span>
-          <Link to={languagePath("tr")} lang="tr" aria-current={locale === "tr" ? "page" : undefined}>TR</Link>
+          <Link to={languagePath("tr")} state={localizeShelfState(location.state, "tr")} lang="tr" aria-current={locale === "tr" ? "page" : undefined}>TR</Link>
         </nav>
       </header>
       <main>

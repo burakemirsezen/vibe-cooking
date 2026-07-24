@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,6 +15,8 @@ import (
 )
 
 const maxJSONBody = 100_000
+
+var ErrImageBusy = errors.New("image processing is busy")
 
 type Server struct {
 	store         *FileStore
@@ -78,12 +81,18 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 		logger:      slog.Default(),
 		imageSlots:  make(chan struct{}, 2),
 	}
+	frontend := newFrontendHandler()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", server.health)
 	mux.HandleFunc("GET /readyz", server.ready)
 	mux.HandleFunc("GET /api/recipes", server.webListRecipes)
 	mux.HandleFunc("GET /api/recipes/{id}", server.webGetRecipe)
 	mux.HandleFunc("GET /media/{id}/{filename}", server.media)
+	for _, language := range []string{"en", "tr"} {
+		mux.HandleFunc("GET /"+language+"/recipes/{id}", func(response http.ResponseWriter, request *http.Request) {
+			server.localizedRecipePage(frontend, language, response, request)
+		})
+	}
 	mux.Handle("GET /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.listRecipes)))
 	mux.Handle("POST /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.createRecipe)))
 	mux.Handle("GET /api/actions/recipes/{id}", server.requireActionToken(http.HandlerFunc(server.getRecipe)))
@@ -92,7 +101,7 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 	mux.Handle("POST /api/actions/recipes/{id}/feedback", server.requireActionToken(http.HandlerFunc(server.actionFeedback)))
 	mux.HandleFunc("GET /api/{rest...}", apiNotFound)
 	mux.HandleFunc("POST /api/{rest...}", apiNotFound)
-	mux.Handle("GET /", newFrontendHandler())
+	mux.Handle("GET /", frontend)
 	server.handler = server.securityHeaders(mux)
 	return server
 }
@@ -147,6 +156,9 @@ func (s *Server) createRecipe(response http.ResponseWriter, request *http.Reques
 	}
 	recipe, err := s.store.Create(input, image)
 	if err != nil {
+		if isCommitStatusUnknown(err) {
+			s.invalidatePublicCache()
+		}
 		s.handleAPIError(response, err)
 		return
 	}
@@ -170,8 +182,8 @@ func (s *Server) downloadRecipeImage(request *http.Request, refs []OpenAIFileRef
 	select {
 	case s.imageSlots <- struct{}{}:
 		defer func() { <-s.imageSlots }()
-	case <-request.Context().Done():
-		return nil, request.Context().Err()
+	default:
+		return nil, ErrImageBusy
 	}
 	return downloadOpenAIImage(request.Context(), s.imageClient, refs[0], alt, sourceType)
 }
@@ -325,6 +337,9 @@ func (s *Server) actionFeedback(response http.ResponseWriter, request *http.Requ
 	}
 	recipe, err := s.store.AddFeedback(request.PathValue("id"), input)
 	if err != nil {
+		if isCommitStatusUnknown(err) {
+			s.invalidatePublicCache()
+		}
 		s.handleAPIError(response, err)
 		return
 	}
@@ -382,9 +397,15 @@ func decodeJSON(response http.ResponseWriter, request *http.Request, target any)
 
 func (s *Server) handleAPIError(response http.ResponseWriter, err error) {
 	var validationError *ValidationError
+	var commitStatusUnknown *CommitStatusUnknownError
 	switch {
 	case errors.As(err, &validationError):
 		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", validationError.Message)
+	case errors.As(err, &commitStatusUnknown):
+		s.logger.Error("request commit status unknown", "error", err)
+		writeAPIError(response, http.StatusInternalServerError, "COMMIT_STATUS_UNKNOWN", "the change may already be saved; fetch current state before retrying")
+	case errors.Is(err, ErrImageBusy):
+		writeAPIError(response, http.StatusServiceUnavailable, "IMAGE_BUSY", "image processing is busy; retry later")
 	case errors.Is(err, ErrNotFound):
 		writeAPIError(response, http.StatusNotFound, "NOT_FOUND", "recipe not found")
 	case errors.Is(err, ErrConflict):
@@ -408,7 +429,11 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(response).Encode(value)
 }
 
-func (s *Server) webListRecipes(response http.ResponseWriter, _ *http.Request) {
+func (s *Server) webListRecipes(response http.ResponseWriter, request *http.Request) {
+	query, ok := parseWebRecipeQuery(response, request)
+	if !ok {
+		return
+	}
 	s.cacheMu.Lock()
 	if time.Since(s.summariesAt) >= 30*time.Second || s.summaries == nil {
 		recipes, err := s.store.List("", "")
@@ -423,10 +448,146 @@ func (s *Server) webListRecipes(response http.ResponseWriter, _ *http.Request) {
 		}
 		s.summariesAt = time.Now()
 	}
-	summaries := s.summaries
+	summaries := append([]RecipeSummary(nil), s.summaries...)
 	s.cacheMu.Unlock()
+
+	filtered := summaries[:0]
+	for _, recipe := range summaries {
+		if !matchesWebRating(recipe, query.rating) || !summaryMatchesQuery(recipe, query.locale, query.query) {
+			continue
+		}
+		filtered = append(filtered, recipe)
+	}
+	sortRecipeSummaries(filtered, query.sort)
+	count := len(filtered)
+	totalPages := (count + query.pageSize - 1) / query.pageSize
+	if count > 0 && query.page > totalPages {
+		query.page = totalPages
+	}
+	paged := []RecipeSummary{}
+	if query.page <= totalPages {
+		start := (query.page - 1) * query.pageSize
+		end := min(start+query.pageSize, count)
+		paged = filtered[start:end]
+	}
 	response.Header().Set("Cache-Control", "public, max-age=30")
-	writeJSON(response, http.StatusOK, map[string]any{"recipes": summaries, "count": len(summaries)})
+	writeJSON(response, http.StatusOK, map[string]any{
+		"recipes": paged, "count": count, "page": query.page, "pageSize": query.pageSize, "totalPages": totalPages,
+	})
+}
+
+type webRecipeQuery struct {
+	locale   string
+	query    string
+	rating   string
+	page     int
+	pageSize int
+	sort     string
+}
+
+func parseWebRecipeQuery(response http.ResponseWriter, request *http.Request) (webRecipeQuery, bool) {
+	values := request.URL.Query()
+	query := webRecipeQuery{
+		locale: values.Get("locale"), query: strings.TrimSpace(values.Get("query")), rating: values.Get("rating"),
+		page: 1, pageSize: 12, sort: values.Get("sort"),
+	}
+	if query.locale == "" {
+		query.locale = "en"
+	}
+	if query.sort == "" {
+		query.sort = "updated"
+	}
+	if query.locale != "en" && query.locale != "tr" {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "locale must be en or tr")
+		return webRecipeQuery{}, false
+	}
+	if len([]rune(query.query)) > 200 {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "query must be 200 characters or fewer")
+		return webRecipeQuery{}, false
+	}
+	if query.rating != "" && query.rating != "liked" && query.rating != "neutral" && query.rating != "disliked" && query.rating != "unrated" {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "rating must be liked, neutral, disliked, or unrated")
+		return webRecipeQuery{}, false
+	}
+	if query.sort != "updated" && query.sort != "latest-cooked" && query.sort != "most-cooked" {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "sort must be updated, latest-cooked, or most-cooked")
+		return webRecipeQuery{}, false
+	}
+	var ok bool
+	if query.page, ok = parseBoundedPositiveInt(values.Get("page"), 1, 0); !ok {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "page must be a positive integer")
+		return webRecipeQuery{}, false
+	}
+	if query.pageSize, ok = parseBoundedPositiveInt(values.Get("pageSize"), 12, 50); !ok {
+		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "pageSize must be between 1 and 50")
+		return webRecipeQuery{}, false
+	}
+	return query, true
+}
+
+func parseBoundedPositiveInt(raw string, fallback, maximum int) (int, bool) {
+	if raw == "" {
+		return fallback, true
+	}
+	value, err := strconv.Atoi(raw)
+	return value, err == nil && value > 0 && (maximum == 0 || value <= maximum)
+}
+
+func matchesWebRating(recipe RecipeSummary, rating string) bool {
+	switch rating {
+	case "":
+		return true
+	case "unrated":
+		return !recipe.HasRating
+	case "neutral":
+		return recipe.HasRating && recipe.Rating == RatingNeutral
+	default:
+		return string(recipe.Rating) == rating
+	}
+}
+
+func summaryMatchesQuery(recipe RecipeSummary, locale, query string) bool {
+	if query == "" {
+		return true
+	}
+	content := RecipeSummaryContent{Title: recipe.Title, Summary: recipe.Summary, Ingredients: recipe.Ingredients, Tags: recipe.Tags}
+	if recipe.Translations != nil {
+		if locale == "tr" {
+			content = recipe.Translations.TR
+		} else {
+			content = recipe.Translations.EN
+		}
+	}
+	parts := []string{content.Title, content.Summary, strings.Join(content.Tags, " ")}
+	for _, ingredient := range content.Ingredients {
+		parts = append(parts, ingredient.Name, ingredient.Notes)
+	}
+	return strings.Contains(searchFold(strings.Join(parts, " ")), searchFold(query))
+}
+
+func sortRecipeSummaries(recipes []RecipeSummary, order string) {
+	sort.Slice(recipes, func(i, j int) bool {
+		left, right := recipes[i], recipes[j]
+		if order == "most-cooked" && left.TimesCooked != right.TimesCooked {
+			return left.TimesCooked > right.TimesCooked
+		}
+		if order == "most-cooked" || order == "latest-cooked" {
+			leftCooked, rightCooked := time.Time{}, time.Time{}
+			if left.LastCookedAt != nil {
+				leftCooked = *left.LastCookedAt
+			}
+			if right.LastCookedAt != nil {
+				rightCooked = *right.LastCookedAt
+			}
+			if !leftCooked.Equal(rightCooked) {
+				return leftCooked.After(rightCooked)
+			}
+		}
+		if !left.UpdatedAt.Equal(right.UpdatedAt) {
+			return left.UpdatedAt.After(right.UpdatedAt)
+		}
+		return left.ID < right.ID
+	})
 }
 
 func (s *Server) invalidatePublicCache() {
@@ -454,6 +615,45 @@ func (s *Server) media(response http.ResponseWriter, request *http.Request) {
 	}
 	response.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeFile(response, request, path)
+}
+
+func (s *Server) localizedRecipePage(frontend *frontendHandler, language string, response http.ResponseWriter, request *http.Request) {
+	recipe, err := s.store.Get(request.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			http.NotFound(response, request)
+			return
+		}
+		s.logger.Error("render recipe metadata", "recipeID", request.PathValue("id"), "error", err)
+		http.Error(response, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	content := RecipeContent{Title: recipe.Title, Summary: recipe.Summary}
+	if recipe.Translations != nil {
+		if language == "tr" {
+			content = recipe.Translations.TR
+		} else {
+			content = recipe.Translations.EN
+		}
+	}
+	if content.Summary == "" {
+		content.Summary = content.Title
+	}
+	canonical := ""
+	if s.publicBaseURL != "" {
+		canonical = strings.TrimRight(s.publicBaseURL, "/") + "/" + language + "/recipes/" + recipe.ID
+	}
+	imageURL := ""
+	if recipe.Image != nil && s.publicBaseURL != "" {
+		filename := recipe.Image.Filename
+		if recipe.Image.ThumbnailFilename != "" {
+			filename = recipe.Image.ThumbnailFilename
+		}
+		imageURL = strings.TrimRight(s.publicBaseURL, "/") + "/media/" + recipe.ID + "/" + filename
+	}
+	frontend.ServeRecipe(response, request, recipeMetadata{
+		Language: language, Title: content.Title, Description: content.Summary, CanonicalURL: canonical, ImageURL: imageURL,
+	})
 }
 
 func (s *Server) recipeURL(id string) string {

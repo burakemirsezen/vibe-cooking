@@ -22,13 +22,14 @@ type Ingredient struct {
 }
 
 type Image struct {
-	Filename   string `json:"filename"`
-	Alt        string `json:"alt"`
-	SourceType string `json:"sourceType"`
-	SourceURL  string `json:"sourceUrl,omitempty"`
-	Creator    string `json:"creator,omitempty"`
-	License    string `json:"license,omitempty"`
-	LicenseURL string `json:"licenseUrl,omitempty"`
+	Filename          string `json:"filename"`
+	ThumbnailFilename string `json:"thumbnailFilename,omitempty"`
+	Alt               string `json:"alt"`
+	SourceType        string `json:"sourceType"`
+	SourceURL         string `json:"sourceUrl,omitempty"`
+	Creator           string `json:"creator,omitempty"`
+	License           string `json:"license,omitempty"`
+	LicenseURL        string `json:"licenseUrl,omitempty"`
 }
 
 type CookingNote struct {
@@ -84,6 +85,7 @@ type Recipe struct {
 	Translations        *RecipeTranslations `json:"translations,omitempty"`
 	NutritionPerServing *Nutrition          `json:"nutritionPerServing,omitempty"`
 	Rating              Rating              `json:"rating"`
+	HasRating           bool                `json:"hasRating"`
 	Notes               []CookingNote       `json:"notes"`
 	Image               *Image              `json:"image,omitempty"`
 	CreatedAt           time.Time           `json:"createdAt"`
@@ -102,7 +104,10 @@ type RecipeSummary struct {
 	Translations        *RecipeSummaryTranslations `json:"translations,omitempty"`
 	NutritionPerServing *Nutrition                 `json:"nutritionPerServing,omitempty"`
 	Rating              Rating                     `json:"rating"`
+	HasRating           bool                       `json:"hasRating"`
 	Image               *Image                     `json:"image,omitempty"`
+	TimesCooked         int                        `json:"timesCooked"`
+	LastCookedAt        *time.Time                 `json:"lastCookedAt,omitempty"`
 	CreatedAt           time.Time                  `json:"createdAt"`
 	UpdatedAt           time.Time                  `json:"updatedAt"`
 }
@@ -114,6 +119,14 @@ func (recipe Recipe) SummaryView() RecipeSummary {
 			EN: recipe.Translations.EN.SummaryView(),
 			TR: recipe.Translations.TR.SummaryView(),
 		}
+	}
+	var lastCookedAt *time.Time
+	for _, note := range recipe.Notes {
+		if note.CookedAt.IsZero() || lastCookedAt != nil && !note.CookedAt.After(*lastCookedAt) {
+			continue
+		}
+		value := note.CookedAt
+		lastCookedAt = &value
 	}
 	return RecipeSummary{
 		ID:                  recipe.ID,
@@ -127,7 +140,10 @@ func (recipe Recipe) SummaryView() RecipeSummary {
 		Translations:        translations,
 		NutritionPerServing: recipe.NutritionPerServing,
 		Rating:              recipe.Rating,
+		HasRating:           recipe.HasRating,
 		Image:               recipe.Image,
+		TimesCooked:         len(recipe.Notes),
+		LastCookedAt:        lastCookedAt,
 		CreatedAt:           recipe.CreatedAt,
 		UpdatedAt:           recipe.UpdatedAt,
 	}

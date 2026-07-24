@@ -6,7 +6,10 @@ export function filterRecipes(recipes: RecipeSummary[], rawQuery: string, rating
   const query = rawQuery.trim().toLocaleLowerCase(languageTag);
 
   return recipes.filter((recipe) => {
-    if (rating !== "all" && recipe.rating !== rating) {
+    if (rating === "unrated" && recipe.hasRating !== false) {
+      return false;
+    }
+    if (rating !== "all" && rating !== "unrated" && (recipe.hasRating === false || recipe.rating !== rating)) {
       return false;
     }
     if (!query) {

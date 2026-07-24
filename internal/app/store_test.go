@@ -1,10 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -452,6 +455,248 @@ func TestFileStoreRejectsSymlinkedMedia(t *testing.T) {
 	}
 
 	if _, err := store.ImagePath(recipe.ID, recipe.Image.Filename); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ImagePath() error = %v, want ErrNotFound", err)
+	}
+}
+
+func TestFileStoreListSkipsCorruptRecipesButGetRemainsStrict(t *testing.T) {
+	root := t.TempDir()
+	store := NewFileStore(root)
+	valid, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	corruptID := "00000000-0000-4000-8000-000000000002"
+	if err := os.Mkdir(filepath.Join(root, corruptID), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, corruptID, "recipe.json"), []byte("{"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	store.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	recipes, err := store.List("", "")
+	if err != nil || len(recipes) != 1 || recipes[0].ID != valid.ID {
+		t.Fatalf("List() = %#v, %v; want valid recipe only", recipes, err)
+	}
+	if _, err := store.Get(corruptID); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get(corrupt) error = %v, want strict decode error", err)
+	}
+	if !strings.Contains(logs.String(), corruptID) {
+		t.Fatalf("skip log = %q, want corrupt recipe ID", logs.String())
+	}
+}
+
+func TestFileStoreListTreatsRootFailuresAsFatal(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "root-file")
+	if err := os.WriteFile(root, []byte("not a directory"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewFileStore(root).List("", ""); err == nil {
+		t.Fatal("List() error = nil, want root failure")
+	}
+}
+
+func TestFileStoreSearchIsTurkishAwareAcrossTranslations(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 1, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Wet burger", Ingredients: []Ingredient{{Name: "beef"}}, Steps: []string{"Cook"}},
+		TR: RecipeContent{Title: "Islak hamburger", Ingredients: []Ingredient{{Name: "kıyma"}}, Steps: []string{"Pişir"}},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"ıslak", "ISLAK", "KIYMA", "kıyma"} {
+		results, err := store.List(query, "")
+		if err != nil || len(results) != 1 || results[0].ID != recipe.ID {
+			t.Fatalf("List(%q) = %#v, %v; want Turkish match", query, results, err)
+		}
+	}
+}
+
+func TestRatingMarkerDistinguishesExplicitNeutralFromLegacyNeutral(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.HasRating {
+		t.Fatal("new recipe HasRating = true, want unrated")
+	}
+	explicit, err := store.AddFeedback(recipe.ID, FeedbackInput{Rating: RatingNeutral})
+	if err != nil || !explicit.HasRating || explicit.Rating != RatingNeutral {
+		t.Fatalf("explicit neutral = %#v, %v", explicit, err)
+	}
+	reloaded, err := store.Get(recipe.ID)
+	if err != nil || !reloaded.HasRating {
+		t.Fatalf("reloaded explicit neutral = %#v, %v", reloaded, err)
+	}
+	details, err := os.ReadFile(filepath.Join(store.root, recipe.ID, recipeDetailsFilename))
+	if err != nil || !bytes.Contains(details, []byte(`"rated": true`)) {
+		t.Fatalf("sidecar = %s, %v; want rated marker", details, err)
+	}
+	likedPath := filepath.Join(store.root, recipe.ID, "recipe.json")
+	data, _ := os.ReadFile(likedPath)
+	var legacy map[string]any
+	_ = json.Unmarshal(data, &legacy)
+	legacy["rating"] = "liked"
+	delete(legacy, "hasRating")
+	data, _ = json.Marshal(legacy)
+	if err := os.WriteFile(likedPath, data, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(store.root, recipe.ID, recipeDetailsFilename)); err != nil {
+		t.Fatal(err)
+	}
+	inferred, err := store.Get(recipe.ID)
+	if err != nil || !inferred.HasRating {
+		t.Fatalf("legacy liked = %#v, %v; want inferred rated", inferred, err)
+	}
+}
+
+func TestRecipeSummaryDerivesCookingHistory(t *testing.T) {
+	latest := time.Date(2026, 7, 24, 20, 0, 0, 0, time.UTC)
+	recipe := Recipe{Notes: []CookingNote{
+		{Note: "First", CookedAt: latest.Add(-time.Hour)},
+		{Note: "Second", CookedAt: latest},
+	}}
+	summary := recipe.SummaryView()
+	if summary.TimesCooked != 2 || summary.LastCookedAt == nil || !summary.LastCookedAt.Equal(latest) {
+		t.Fatalf("SummaryView() = %#v, want derived cooking history", summary)
+	}
+}
+
+func TestFileStorePreservesAuthorizesAndRemovesThumbnail(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, &StoredImage{
+		Data: []byte("original"), Extension: ".png", ThumbnailData: []byte("thumbnail"), Alt: "Soup", SourceType: "uploaded",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recipe.Image == nil || recipe.Image.ThumbnailFilename == "" {
+		t.Fatalf("Image = %#v, want thumbnail filename", recipe.Image)
+	}
+	if _, err := store.ImagePath(recipe.ID, recipe.Image.ThumbnailFilename); err != nil {
+		t.Fatalf("ImagePath(thumbnail) error = %v", err)
+	}
+	updated, err := store.Update(recipe.ID, UpdateRecipeInput{
+		ExpectedUpdatedAt: recipe.UpdatedAt, Title: recipe.Title, Ingredients: recipe.Ingredients, Steps: recipe.Steps,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID, updated.Image.ThumbnailFilename)); err != nil {
+		t.Fatalf("preserved thumbnail error = %v", err)
+	}
+	thumbnail := updated.Image.ThumbnailFilename
+	_, err = store.Update(recipe.ID, UpdateRecipeInput{
+		ExpectedUpdatedAt: updated.UpdatedAt, Title: updated.Title, Ingredients: updated.Ingredients, Steps: updated.Steps, RemoveImage: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, recipe.ID, thumbnail)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed thumbnail error = %v, want not found", err)
+	}
+}
+
+func TestFileStoreCreateReportsUnknownCommitStatusAfterPublishing(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	realSync := store.syncDirectory
+	store.syncDirectory = func(path string) error {
+		if path == store.root {
+			return errors.New("injected root sync failure")
+		}
+		return realSync(path)
+	}
+
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil)
+	var unknown *CommitStatusUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("Create() error = %v, want CommitStatusUnknownError", err)
+	}
+	if recipe.ID == "" {
+		t.Fatal("Create() returned no recipe identity for visible committed state")
+	}
+	visible, getErr := store.Get(recipe.ID)
+	if getErr != nil || visible.Title != "Soup" {
+		t.Fatalf("Get() = %#v, %v; want visible published recipe", visible, getErr)
+	}
+}
+
+func TestFileStoreFeedbackReportsUnknownCommitStatusWithVisibleState(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.syncDirectory = func(path string) error {
+		if path == filepath.Join(store.root, recipe.ID) {
+			return errors.New("injected recipe directory sync failure")
+		}
+		return syncDirectory(path)
+	}
+
+	updated, err := store.AddFeedback(recipe.ID, FeedbackInput{Rating: RatingNeutral, Note: "Good"})
+	var unknown *CommitStatusUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("AddFeedback() error = %v, want CommitStatusUnknownError", err)
+	}
+	if updated.ID != recipe.ID {
+		t.Fatalf("AddFeedback() recipe = %#v, want attempted state", updated)
+	}
+	visible, getErr := store.Get(recipe.ID)
+	if getErr != nil || visible.Rating != RatingNeutral || !visible.HasRating || len(visible.Notes) != 1 {
+		t.Fatalf("Get() = %#v, %v; want visible feedback state", visible, getErr)
+	}
+}
+
+func TestFileStoreFeedbackReportsUnknownCommitStatusWhenSidecarFailsBeforeRename(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.writeDetailsAtomic = func(string, Recipe, func(string) error) (bool, error) {
+		return false, errors.New("injected sidecar write failure before rename")
+	}
+
+	updated, err := store.AddFeedback(recipe.ID, FeedbackInput{Rating: RatingLiked, Note: "Good"})
+	var unknown *CommitStatusUnknownError
+	if !errors.As(err, &unknown) {
+		t.Fatalf("AddFeedback() error = %v, want CommitStatusUnknownError", err)
+	}
+	if updated.ID != recipe.ID {
+		t.Fatalf("AddFeedback() recipe = %#v, want attempted state", updated)
+	}
+	visible, getErr := store.Get(recipe.ID)
+	if getErr != nil || visible.Rating != RatingLiked || len(visible.Notes) != 1 || visible.Notes[0].Note != "Good" {
+		t.Fatalf("Get() = %#v, %v; want visibly replaced recipe.json", visible, getErr)
+	}
+}
+
+func TestFileStoreImagePathRejectsUnsafePersistedFilenames(t *testing.T) {
+	root := t.TempDir()
+	id := "00000000-0000-4000-8000-000000000001"
+	directory := filepath.Join(root, id)
+	if err := os.Mkdir(directory, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	recipe := Recipe{
+		ID: id, Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Cook"},
+		Image: &Image{Filename: "../secret.jpg"}, Rating: RatingNeutral, Notes: []CookingNote{},
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := writeJSONFile(filepath.Join(directory, "recipe.json"), recipe); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "secret.jpg"), []byte("secret"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewFileStore(root).ImagePath(id, "../secret.jpg"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ImagePath() error = %v, want ErrNotFound", err)
 	}
 }
