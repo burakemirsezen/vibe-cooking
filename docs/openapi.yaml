@@ -81,7 +81,13 @@ paths:
       summary: Get a complete recipe
       description: Returns the complete saved recipe identified by its ID.
       parameters:
-        - $ref: "#/components/parameters/RecipeID"
+        - name: id
+          in: path
+          required: true
+          description: Stable recipe ID returned by createRecipe or listRecipes.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: Complete recipe.
@@ -100,7 +106,13 @@ paths:
       description: Updates the verdict and optionally appends a dated note without changing previous notes.
       x-openai-isConsequential: false
       parameters:
-        - $ref: "#/components/parameters/RecipeID"
+        - name: id
+          in: path
+          required: true
+          description: Stable recipe ID returned by createRecipe or listRecipes.
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -125,15 +137,6 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-  parameters:
-    RecipeID:
-      name: id
-      in: path
-      required: true
-      description: Stable recipe ID returned by createRecipe or listRecipes.
-      schema:
-        type: string
-        format: uuid
   schemas:
     Rating:
       type: string

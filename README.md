@@ -70,6 +70,7 @@ Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is s
 1. Deploy the app behind HTTPS and set a dedicated `ACTION_API_TOKEN`.
 2. Create a custom GPT, enable image generation, and paste [`docs/gpt-instructions.md`](docs/gpt-instructions.md) into its instructions.
 3. Replace the example server URL in [`docs/openapi.yaml`](docs/openapi.yaml), add it as an Action, and configure authentication as API key, Bearer, using the same token.
+4. Set the Action privacy policy URL to the public URL for [`PRIVACY.md`](PRIVACY.md) in your repository.
 
 OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, validates JPEG, PNG, or WebP signatures, caps images at 8 MB, and stores the file immediately.
 
