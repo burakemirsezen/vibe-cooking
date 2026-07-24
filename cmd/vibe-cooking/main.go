@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/burakemirsezen/vibe-cooking/internal/app"
 )
 
 func main() {
@@ -34,8 +36,8 @@ func run() error {
 		}
 	}
 
-	handler := NewServer(NewFileStore(dataDir), actionToken, nil)
-	handler.publicBaseURL = publicBaseURL
+	handler := app.NewServer(app.NewFileStore(dataDir), actionToken, nil)
+	handler.SetPublicBaseURL(publicBaseURL)
 	server := &http.Server{
 		Addr:              address,
 		Handler:           handler,

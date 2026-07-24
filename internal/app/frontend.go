@@ -1,23 +1,21 @@
-package main
+package app
 
 import (
-	"embed"
 	"io/fs"
 	"mime"
 	"net/http"
 	"path"
 	"strings"
-)
 
-//go:embed web/dist
-var frontendAssets embed.FS
+	webassets "github.com/burakemirsezen/vibe-cooking/web"
+)
 
 type frontendHandler struct {
 	files fs.FS
 }
 
 func newFrontendHandler() http.Handler {
-	files, err := fs.Sub(frontendAssets, "web/dist")
+	files, err := fs.Sub(webassets.Files, "dist")
 	if err != nil {
 		panic(err)
 	}

@@ -9,9 +9,11 @@ RUN npm run build
 FROM golang:1.26.5-alpine3.23 AS build
 WORKDIR /src
 COPY go.mod ./
-COPY *.go ./
+COPY cmd ./cmd
+COPY internal ./internal
+COPY web/embed.go ./web/embed.go
 COPY --from=web /src/web/dist ./web/dist
-RUN mkdir -p /out/data && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vibe-cooking .
+RUN mkdir -p /out/data && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vibe-cooking ./cmd/vibe-cooking
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/vibe-cooking /vibe-cooking

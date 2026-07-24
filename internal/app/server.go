@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"crypto/subtle"
@@ -62,6 +62,10 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 
 func (s *Server) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	s.handler.ServeHTTP(response, request)
+}
+
+func (s *Server) SetPublicBaseURL(publicBaseURL string) {
+	s.publicBaseURL = publicBaseURL
 }
 
 func (s *Server) health(response http.ResponseWriter, _ *http.Request) {

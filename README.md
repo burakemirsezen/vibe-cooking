@@ -1,6 +1,6 @@
 # Vibe Cooking
 
-Vibe Cooking is a private, lightweight recipe shelf designed to work with a custom ChatGPT. Develop a recipe in conversation, ask ChatGPT to save it, then browse, search, rate, and annotate it in the web app.
+I used ChatGPT for recipes and wanted an easy way to save the ones worth making again. Vibe Cooking connects a custom GPT to a small recipe shelf where I can search, rate, and annotate them later.
 
 ## What it does
 
@@ -21,6 +21,13 @@ Browser -> Cloudflare Access -> React app -> Go API -> NFS
 
 The React application is compiled by Vite and embedded into the Go binary. Node is needed for builds and local frontend development, but no Node process runs in production.
 
+```text
+cmd/vibe-cooking/  executable and environment configuration
+internal/app/      HTTP API, file store, images, and tests
+web/               React application and embedded production bundle
+docs/              GPT Action schema and instructions
+```
+
 Recipes use this layout:
 
 ```text
@@ -32,23 +39,17 @@ Recipes use this layout:
 
 The file store uses temporary files and same-filesystem renames. Deploy one replica with a `Recreate` strategy when the data directory is an NFS mount.
 
-## Local development
-
-Install the pinned Go and Node versions with [Mise](https://mise.jdx.dev/):
+## Quick start
 
 ```sh
 mise install
 npm install
+mise run dev
 ```
 
-Run the Go API and Vite frontend in separate terminals:
+Open <http://localhost:8080>. The development task builds the frontend and starts the complete app with local-only defaults.
 
-```sh
-ACTION_API_TOKEN="$(openssl rand -hex 32)" PUBLIC_BASE_URL="http://localhost:5173" go run .
-npm run dev
-```
-
-Open <http://localhost:5173>. Vite proxies `/api` and `/media` to Go on port 8080.
+For React hot reload, run `go run ./cmd/vibe-cooking` and `npm run dev` in separate terminals with the environment variables below.
 
 ## Configuration
 
@@ -72,13 +73,9 @@ recipes-api.bsezen.com  Public only for /api/actions/*; bearer token required
 
 Creating custom GPTs and Actions requires a paid ChatGPT plan; ChatGPT Plus is sufficient according to OpenAI's current GPT documentation.
 
-1. Deploy the app behind HTTPS with TLS 1.2 or later.
-2. Generate a dedicated token with `openssl rand -hex 32` and set `ACTION_API_TOKEN`.
-3. In the custom GPT editor, enable image generation and create an Action.
-4. Paste [`docs/openapi.yaml`](docs/openapi.yaml) into the Action schema editor.
-5. Configure Action authentication as API key, Bearer, using the same token.
-6. Add [`docs/gpt-instructions.md`](docs/gpt-instructions.md) to the GPT instructions.
-7. Test saving, searching, feedback, an uploaded photo, and a generated image in Preview.
+1. Deploy the app behind HTTPS and set a dedicated `ACTION_API_TOKEN`.
+2. Create a custom GPT, enable image generation, and paste [`docs/gpt-instructions.md`](docs/gpt-instructions.md) into its instructions.
+3. Add [`docs/openapi.yaml`](docs/openapi.yaml) as an Action and configure its authentication as API key, Bearer, using the same token.
 
 OpenAI sends attached conversation files as temporary URLs valid for five minutes. Vibe Cooking accepts only HTTPS URLs under `oaiusercontent.com`, validates JPEG, PNG, or WebP signatures, caps images at 8 MB, and stores the file immediately.
 
