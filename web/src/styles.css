@@ -184,6 +184,12 @@ h1, h2, h3, p { margin-top: 0; }
 
 .recipe-card { min-width: 0; grid-column: span 4; }
 .recipe-card:nth-child(5n + 1), .recipe-card:nth-child(5n + 4) { grid-column: span 6; }
+.recipe-card:first-child:nth-last-child(2),
+.recipe-card:first-child:nth-last-child(2) ~ .recipe-card,
+.recipe-card:first-child:nth-last-child(4),
+.recipe-card:first-child:nth-last-child(4) ~ .recipe-card { grid-column: span 6; }
+.recipe-card:first-child:nth-last-child(3),
+.recipe-card:first-child:nth-last-child(3) ~ .recipe-card { grid-column: span 4; }
 
 .card-image {
   position: relative;
