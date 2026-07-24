@@ -1,0 +1,326 @@
+openapi: 3.1.0
+info:
+  title: Vibe Cooking Actions
+  version: 0.1.0
+  description: Saves, retrieves, searches, and rates recipes in a private Vibe Cooking collection.
+  license:
+    name: Private use
+    identifier: LicenseRef-Private
+servers:
+  - url: https://recipes-api.bsezen.com
+security:
+  - bearerAuth: []
+paths:
+  /api/actions/recipes:
+    get:
+      operationId: listRecipes
+      summary: Search saved recipes
+      description: Finds saved recipes by title, summary, ingredient, tag, or rating. Returns the most recently updated matches.
+      parameters:
+        - name: query
+          in: query
+          description: Optional text to match against recipe titles, summaries, ingredients, and tags.
+          schema:
+            type: string
+            maxLength: 200
+        - name: rating
+          in: query
+          description: Optional rating filter.
+          schema:
+            $ref: "#/components/schemas/Rating"
+        - name: pageSize
+          in: query
+          description: Maximum number of recipes to return, from 1 to 50.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        "200":
+          description: Matching recipes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recipes, count]
+                properties:
+                  recipes:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Recipe"
+                  count:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createRecipe
+      summary: Save a finalized recipe
+      description: Saves one finalized recipe and optionally downloads one attached ChatGPT-generated or user-uploaded image.
+      x-openai-isConsequential: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecipe"
+      responses:
+        "201":
+          description: Recipe saved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+  /api/actions/recipes/{id}:
+    get:
+      operationId: getRecipe
+      summary: Get a complete recipe
+      description: Returns the complete saved recipe identified by its ID.
+      parameters:
+        - $ref: "#/components/parameters/RecipeID"
+      responses:
+        "200":
+          description: Complete recipe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/actions/recipes/{id}/feedback:
+    post:
+      operationId: addRecipeFeedback
+      summary: Rate a recipe or add a cooking note
+      description: Updates the verdict and optionally appends a dated note without changing previous notes.
+      x-openai-isConsequential: false
+      parameters:
+        - $ref: "#/components/parameters/RecipeID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Feedback"
+      responses:
+        "200":
+          description: Feedback saved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecipeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    RecipeID:
+      name: id
+      in: path
+      required: true
+      description: Stable recipe ID returned by createRecipe or listRecipes.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    Rating:
+      type: string
+      enum: [liked, neutral, disliked]
+    Ingredient:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        amount:
+          type: string
+          description: Quantity exactly as the user chose, such as 2 or 1/2.
+        unit:
+          type: string
+          description: Unit exactly as the user chose, such as g, tbsp, or cloves.
+        name:
+          type: string
+          maxLength: 200
+        notes:
+          type: string
+          maxLength: 200
+          description: Preparation note such as finely chopped or divided.
+    Image:
+      type: object
+      required: [filename, alt, sourceType]
+      properties:
+        filename:
+          type: string
+        alt:
+          type: string
+        sourceType:
+          type: string
+          enum: [generated, uploaded]
+    CookingNote:
+      type: object
+      required: [note, cookedAt]
+      properties:
+        note:
+          type: string
+        cookedAt:
+          type: string
+          format: date-time
+    Recipe:
+      type: object
+      required: [id, title, ingredients, steps, rating, notes, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        summary:
+          type: string
+        servings:
+          type: integer
+        prepTimeMinutes:
+          type: integer
+        cookTimeMinutes:
+          type: integer
+        ingredients:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ingredient"
+        steps:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        rating:
+          $ref: "#/components/schemas/Rating"
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/CookingNote"
+        image:
+          $ref: "#/components/schemas/Image"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateRecipe:
+      type: object
+      additionalProperties: false
+      required: [title, ingredients, steps]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: string
+          maxLength: 1000
+        servings:
+          type: integer
+          minimum: 0
+        prepTimeMinutes:
+          type: integer
+          minimum: 0
+        cookTimeMinutes:
+          type: integer
+          minimum: 0
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Ingredient"
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 4000
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+        imageAlt:
+          type: string
+          maxLength: 300
+        imageSourceType:
+          type: string
+          enum: [generated, uploaded]
+        openaiFileIdRefs:
+          type: array
+          maxItems: 1
+          items:
+            type: string
+          description: At most one generated or uploaded image from the conversation. ChatGPT supplies temporary file metadata at runtime.
+    Feedback:
+      type: object
+      additionalProperties: false
+      anyOf:
+        - required: [rating]
+        - required: [note]
+      properties:
+        rating:
+          $ref: "#/components/schemas/Rating"
+        note:
+          type: string
+          maxLength: 2000
+        cookedAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    RecipeResponse:
+      type: object
+      required: [recipe, url]
+      properties:
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        url:
+          type: string
+          description: Web page for the saved recipe.
+  responses:
+    Unauthorized:
+      description: Action API token is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ValidationError:
+      description: Supplied recipe data was invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: Recipe was not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

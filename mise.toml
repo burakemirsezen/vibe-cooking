@@ -1,0 +1,15 @@
+[tools]
+go = "1.26.5"
+node = "26.3.0"
+
+[tasks.test]
+depends = ["test:go", "test:web"]
+
+[tasks."test:go"]
+run = "go test ./..."
+
+[tasks."test:web"]
+run = "npm test -- --run"
+
+[tasks.build]
+run = "npm ci && npm run build && go build -o bin/vibe-cooking ."

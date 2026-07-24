@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+
+import type { RecipeSummary } from "./types";
+import { filterRecipes } from "./filterRecipes";
+
+const recipes: RecipeSummary[] = [
+  {
+    id: "one",
+    title: "Lemon chicken",
+    summary: "A quick skillet dinner",
+    ingredients: [{ name: "chicken thighs" }, { name: "lemon" }],
+    tags: ["quick"],
+    rating: "liked",
+    createdAt: "2026-07-24T12:00:00Z",
+    updatedAt: "2026-07-24T12:00:00Z"
+  },
+  {
+    id: "two",
+    title: "Tomato pasta",
+    ingredients: [{ name: "spaghetti" }, { name: "tomatoes" }],
+    tags: ["vegetarian"],
+    rating: "neutral",
+    createdAt: "2026-07-23T12:00:00Z",
+    updatedAt: "2026-07-23T12:00:00Z"
+  }
+];
+
+describe("filterRecipes", () => {
+  it("matches title, ingredients, summary, and tags without case sensitivity", () => {
+    expect(filterRecipes(recipes, "LEMON", "all").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "spaghetti", "all").map((recipe) => recipe.id)).toEqual(["two"]);
+    expect(filterRecipes(recipes, "skillet", "all").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "vegetarian", "all").map((recipe) => recipe.id)).toEqual(["two"]);
+  });
+
+  it("combines text and rating filters", () => {
+    expect(filterRecipes(recipes, "chicken", "liked").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "chicken", "neutral")).toEqual([]);
+  });
+});
