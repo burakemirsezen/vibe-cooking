@@ -12,6 +12,7 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY web/embed.go ./web/embed.go
+COPY web/public ./web/public
 COPY --from=web /src/web/dist ./web/dist
 RUN mkdir -p /out/data && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/vibe-cooking ./cmd/vibe-cooking
 
