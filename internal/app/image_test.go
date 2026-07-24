@@ -39,6 +39,28 @@ func TestDownloadOpenAIImageAcceptsValidWebP(t *testing.T) {
 	}
 }
 
+func TestDownloadOpenAIImageUsesDetectedFormatWhenMetadataDiffers(t *testing.T) {
+	webp := append([]byte("RIFF1234WEBP"), []byte("image data")...)
+	client := &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(string(webp))),
+			Header:     make(http.Header),
+		}, nil
+	})}
+
+	image, err := downloadOpenAIImage(context.Background(), client, OpenAIFileRef{
+		MIMEType:     "image/png",
+		DownloadLink: "https://files.oaiusercontent.com/file-456",
+	}, "A bowl of rice", "generated")
+	if err != nil {
+		t.Fatalf("downloadOpenAIImage() error = %v", err)
+	}
+	if image.Extension != ".webp" {
+		t.Fatalf("Extension = %q, want .webp", image.Extension)
+	}
+}
+
 func TestDownloadOpenAIImageRejectsUntrustedHost(t *testing.T) {
 	_, err := downloadOpenAIImage(context.Background(), http.DefaultClient, OpenAIFileRef{
 		MIMEType:     "image/png",
@@ -49,8 +71,8 @@ func TestDownloadOpenAIImageRejectsUntrustedHost(t *testing.T) {
 	}
 }
 
-func TestImageSignatureMustMatchDeclaredType(t *testing.T) {
-	if matchesImageSignature([]byte("not an image"), "image/png") {
-		t.Fatal("matchesImageSignature() = true for invalid PNG")
+func TestDetectImageExtensionRejectsInvalidData(t *testing.T) {
+	if _, ok := detectImageExtension([]byte("not an image")); ok {
+		t.Fatal("detectImageExtension() accepted invalid image data")
 	}
 }
