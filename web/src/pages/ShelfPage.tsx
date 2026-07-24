@@ -12,9 +12,15 @@ const ratingFilters: Array<{ value: RatingFilter; label: string }> = [
   { value: "neutral", label: "Unrated" },
   { value: "disliked", label: "Disliked" }
 ];
+const pageSize = 12;
 
 function parseRating(value: string | null): RatingFilter {
   return ratingFilters.some((filter) => filter.value === value) ? (value as RatingFilter) : "all";
+}
+
+function parsePage(value: string | null) {
+  const page = Number(value);
+  return Number.isInteger(page) && page > 0 ? page : 1;
 }
 
 export function ShelfPage() {
@@ -24,8 +30,12 @@ export function ShelfPage() {
   const [error, setError] = useState("");
   const query = searchParams.get("query") ?? "";
   const rating = parseRating(searchParams.get("rating"));
+  const page = parsePage(searchParams.get("page"));
   const deferredQuery = useDeferredValue(query);
-  const visibleRecipes = filterRecipes(recipes, deferredQuery, rating);
+  const matchingRecipes = filterRecipes(recipes, deferredQuery, rating);
+  const totalPages = Math.max(1, Math.ceil(matchingRecipes.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleRecipes = matchingRecipes.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   useEffect(() => {
     document.title = "Recipe shelf | Vibe Cooking";
@@ -41,10 +51,11 @@ export function ShelfPage() {
     return () => controller.abort();
   }, []);
 
-  function updateFilters(nextQuery: string, nextRating: RatingFilter) {
+  function updateFilters(nextQuery: string, nextRating: RatingFilter, nextPage = 1) {
     const next = new URLSearchParams();
     if (nextQuery) next.set("query", nextQuery);
     if (nextRating !== "all") next.set("rating", nextRating);
+    if (nextPage > 1) next.set("page", String(nextPage));
     setSearchParams(next, { replace: true });
   }
 
@@ -56,9 +67,9 @@ export function ShelfPage() {
           <h1>What are we cooking?</h1>
           <p className="lede">The meals that made it out of the chat and onto the table.</p>
         </div>
-        <div className="recipe-count" aria-label={`${visibleRecipes.length} recipes`}>
-          <strong>{visibleRecipes.length}</strong>
-          <span>{visibleRecipes.length === 1 ? "recipe" : "recipes"}</span>
+        <div className="recipe-count" aria-label={`${matchingRecipes.length} recipes`}>
+          <strong>{matchingRecipes.length}</strong>
+          <span>{matchingRecipes.length === 1 ? "recipe" : "recipes"}</span>
         </div>
       </section>
 
@@ -96,9 +107,18 @@ export function ShelfPage() {
           {Array.from({ length: 5 }, (_, index) => <div className="recipe-skeleton" key={index} />)}
         </section>
       ) : visibleRecipes.length ? (
-        <section className="recipe-grid" aria-label="Recipes">
-          {visibleRecipes.map((recipe) => <RecipeCard recipe={recipe} key={recipe.id} />)}
-        </section>
+        <>
+          <section className="recipe-grid" aria-label="Recipes">
+            {visibleRecipes.map((recipe) => <RecipeCard recipe={recipe} key={recipe.id} />)}
+          </section>
+          {totalPages > 1 ? (
+            <nav className="pagination" aria-label="Recipe pages">
+              <button type="button" disabled={currentPage === 1} onClick={() => updateFilters(query, rating, currentPage - 1)}>Previous page</button>
+              <span>Page {currentPage} of {totalPages}</span>
+              <button type="button" disabled={currentPage === totalPages} onClick={() => updateFilters(query, rating, currentPage + 1)}>Next page</button>
+            </nav>
+          ) : null}
+        </>
       ) : (
         <section className="empty-state">
           <span className="empty-number" aria-hidden="true">00</span>

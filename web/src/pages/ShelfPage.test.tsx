@@ -48,4 +48,31 @@ describe("ShelfPage", () => {
     expect(screen.getByText("Tomato pasta")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("paginates filtered recipes in groups of twelve", async () => {
+    const manyRecipes = Array.from({ length: 13 }, (_, index): RecipeSummary => ({
+      id: String(index + 1),
+      title: `Recipe ${index + 1}`,
+      ingredients: [{ name: "ingredient" }],
+      rating: "neutral",
+      createdAt: "2026-07-24T12:00:00Z",
+      updatedAt: "2026-07-24T12:00:00Z"
+    }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ recipes: manyRecipes }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      })
+    );
+    render(<MemoryRouter><ShelfPage /></MemoryRouter>);
+
+    await screen.findByText("Recipe 1");
+    expect(screen.queryByText("Recipe 13")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+
+    expect(screen.queryByText("Recipe 1")).toBeNull();
+    expect(screen.getByText("Recipe 13")).toBeTruthy();
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+  });
 });
