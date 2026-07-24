@@ -1,24 +1,34 @@
-import { Link, Outlet } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
+
+import { messages, useLocale } from "../i18n";
 
 export function Layout() {
+  const locale = useLocale();
+  const copy = messages[locale];
+  const location = useLocation();
+
+  function languagePath(nextLocale: "en" | "tr") {
+    return `${location.pathname.replace(/^\/(en|tr)(?=\/|$)/, `/${nextLocale}`)}${location.search}${location.hash}`;
+  }
+
   return (
     <>
       <header className="site-header">
-        <Link className="brand" to="/" aria-label="Vibe Cooking home">
+        <Link className="brand" to={`/${locale}`} aria-label={copy.home}>
           <span className="brand-mark" aria-hidden="true">VC</span>
-          <span>
-            <strong>Vibe Cooking</strong>
-            <small>Recipes worth repeating</small>
-          </span>
+          <strong>Vibe Cooking</strong>
         </Link>
-        <p className="header-note">Made in conversation. Kept for dinner.</p>
+        <nav className="language-switch" aria-label={copy.languages}>
+          <Link to={languagePath("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>EN</Link>
+          <span aria-hidden="true">/</span>
+          <Link to={languagePath("tr")} lang="tr" aria-current={locale === "tr" ? "page" : undefined}>TR</Link>
+        </nav>
       </header>
       <main>
         <Outlet />
       </main>
       <footer className="site-footer">
         <span>Vibe Cooking</span>
-        <span>Your recipes, stored on your terms.</span>
       </footer>
     </>
   );

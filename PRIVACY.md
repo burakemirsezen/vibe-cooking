@@ -16,7 +16,7 @@ Information is used only to save, retrieve, search, display, export, and annotat
 
 ## Storage and sharing
 
-Saved recipes and images are stored on the operator's self-hosted storage. Information is shared only with service providers needed to fulfill requests, such as OpenAI when you use ChatGPT and the operator's hosting or access-control providers. Those providers process information under their own terms and privacy policies.
+Saved recipes and images are stored on the operator's self-hosted storage. Recipe content, images, ratings, and cooking notes are publicly accessible through the read-only website. Information is also shared with service providers needed to fulfill requests, such as OpenAI when you use ChatGPT and the operator's hosting providers. Those providers process information under their own terms and privacy policies.
 
 ## Retention and deletion
 

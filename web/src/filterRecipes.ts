@@ -1,7 +1,9 @@
-import type { RatingFilter, RecipeSummary } from "./types";
+import { languageTags, localizedContent } from "./i18n";
+import type { Locale, RatingFilter, RecipeSummary } from "./types";
 
-export function filterRecipes(recipes: RecipeSummary[], rawQuery: string, rating: RatingFilter): RecipeSummary[] {
-  const query = rawQuery.trim().toLocaleLowerCase();
+export function filterRecipes(recipes: RecipeSummary[], rawQuery: string, rating: RatingFilter, locale: Locale): RecipeSummary[] {
+  const languageTag = languageTags[locale];
+  const query = rawQuery.trim().toLocaleLowerCase(languageTag);
 
   return recipes.filter((recipe) => {
     if (rating !== "all" && recipe.rating !== rating) {
@@ -11,14 +13,15 @@ export function filterRecipes(recipes: RecipeSummary[], rawQuery: string, rating
       return true;
     }
 
+    const content = localizedContent(recipe, locale);
     const searchable = [
-      recipe.title,
-      recipe.summary ?? "",
-      ...(recipe.tags ?? []),
-      ...recipe.ingredients.flatMap((ingredient) => [ingredient.name, ingredient.notes ?? ""])
+      content.title,
+      content.summary ?? "",
+      ...(content.tags ?? []),
+      ...content.ingredients.flatMap((ingredient) => [ingredient.name, ingredient.notes ?? ""])
     ]
       .join(" ")
-      .toLocaleLowerCase();
+      .toLocaleLowerCase(languageTag);
 
     return searchable.includes(query);
   });

@@ -23,6 +23,37 @@ export interface CookingNote {
   cookedAt: string;
 }
 
+export type Locale = "en" | "tr";
+
+export interface RecipeContent {
+  title: string;
+  summary?: string;
+  ingredients: Ingredient[];
+  steps: string[];
+  tags?: string[];
+  imageAlt?: string;
+}
+
+export interface RecipeTranslations {
+  en: RecipeContent;
+  tr: RecipeContent;
+}
+
+export type RecipeSummaryContent = Omit<RecipeContent, "steps">;
+
+export interface RecipeSummaryTranslations {
+  en: RecipeSummaryContent;
+  tr: RecipeSummaryContent;
+}
+
+export interface Nutrition {
+  caloriesKcal: number;
+  proteinGrams: number;
+  carbohydrateGrams: number;
+  fatGrams: number;
+  fiberGrams: number;
+}
+
 export interface Recipe {
   id: string;
   title: string;
@@ -33,6 +64,8 @@ export interface Recipe {
   ingredients: Ingredient[];
   steps: string[];
   tags?: string[];
+  translations?: RecipeTranslations;
+  nutritionPerServing?: Nutrition;
   rating: Rating;
   notes: CookingNote[];
   image?: RecipeImage;
@@ -40,10 +73,6 @@ export interface Recipe {
   updatedAt: string;
 }
 
-export type RecipeSummary = Omit<Recipe, "steps" | "notes">;
-
-export interface FeedbackInput {
-  rating: Rating;
-  note?: string;
-  cookedAt?: string;
-}
+export type RecipeSummary = Omit<Recipe, "steps" | "notes" | "translations"> & {
+  translations?: RecipeSummaryTranslations;
+};

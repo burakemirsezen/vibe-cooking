@@ -1,12 +1,16 @@
 import { Link } from "react-router-dom";
 
+import { messages, useLocale } from "../i18n";
+
 export function NotFoundPage() {
+  const locale = useLocale();
+  const copy = messages[locale];
   return (
     <section className="error-state">
       <p className="eyebrow">404</p>
-      <h1>Something is off the menu.</h1>
-      <p>That page is not on the recipe shelf.</p>
-      <Link className="text-link" to="/">Return to the recipe shelf</Link>
+      <h1>{copy.notFoundTitle}</h1>
+      <p>{copy.notFoundBody}</p>
+      <Link className="text-link" to={`/${locale}`}>{copy.returnToShelf}</Link>
     </section>
   );
 }

@@ -1,122 +1,90 @@
-import { startTransition, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { getRecipe, saveFeedback } from "../api";
+import { APIRequestError, getRecipe } from "../api";
 import { RatingBadge } from "../components/RatingBadge";
-import { formatDate, formatMinutes, recipeInitial } from "../format";
-import type { FeedbackInput, Rating, Recipe } from "../types";
+import { formatDate, formatMinutes, formatNumber, recipeInitial } from "../format";
+import { localizedContent, messages, useLocale } from "../i18n";
+import type { Recipe } from "../types";
 
 export function RecipePage() {
   const { id = "" } = useParams();
-  const currentID = useRef(id);
-  currentID.current = id;
+  const locale = useLocale();
+  const copy = messages[locale];
   const [recipe, setRecipe] = useState<Recipe | null>(null);
-  const [selectedRating, setSelectedRating] = useState<Rating>("neutral");
-  const [note, setNote] = useState("");
-  const [cookedAt, setCookedAt] = useState("");
-  const [loadError, setLoadError] = useState("");
-  const [saveError, setSaveError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [isPending, beginSave] = useTransition();
-  const [optimisticRecipe, updateOptimisticRecipe] = useOptimistic(
-    recipe,
-    (current, feedback: FeedbackInput) => {
-      if (!current) return current;
-      const optimisticNote = feedback.note
-        ? [{ note: feedback.note, cookedAt: feedback.cookedAt ?? new Date().toISOString() }]
-        : [];
-      return { ...current, rating: feedback.rating, notes: [...current.notes, ...optimisticNote] };
-    }
-  );
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-	setRecipe(null);
-	setLoadError("");
-	setSaveError("");
-	setSaved(false);
+    setRecipe(null);
+    setLoadErrorStatus(null);
     getRecipe(id, controller.signal)
-      .then((result) => {
-        setRecipe(result);
-        setSelectedRating(result.rating);
-        document.title = `${result.title} | Vibe Cooking`;
-      })
+      .then(setRecipe)
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : "The recipe could not be loaded.");
+        if (!controller.signal.aborted) setLoadErrorStatus(reason instanceof APIRequestError ? reason.status : 0);
       });
     return () => controller.abort();
   }, [id]);
 
-  function submitFeedback(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaveError("");
-    setSaved(false);
-    const feedback: FeedbackInput = {
-      rating: selectedRating,
-      ...(note.trim() ? { note: note.trim() } : {}),
-      ...(cookedAt ? { cookedAt: new Date(`${cookedAt}T12:00:00Z`).toISOString() } : {})
-    };
+  useEffect(() => {
+    if (recipe) document.title = `${localizedContent(recipe, locale).title} | Vibe Cooking`;
+  }, [locale, recipe]);
 
-    beginSave(async () => {
-      updateOptimisticRecipe(feedback);
-      try {
-        const updated = await saveFeedback(id, feedback);
-        if (currentID.current !== id) return;
-        startTransition(() => setRecipe(updated));
-        setNote("");
-        setCookedAt("");
-        setSaved(true);
-      } catch (reason) {
-        if (currentID.current !== id) return;
-        setSaveError(reason instanceof Error ? reason.message : "Your feedback could not be saved.");
-      }
-    });
-  }
+  if (loadErrorStatus !== null) return <ErrorState status={loadErrorStatus} />;
+  if (!recipe) return <div className="recipe-loading" aria-label={copy.loadingRecipe} aria-busy="true" />;
 
-  if (loadError) {
-    return <ErrorState message={loadError} />;
-  }
-  if (!optimisticRecipe) {
-    return <div className="recipe-loading" aria-label="Loading recipe" aria-busy="true" />;
-  }
+  const content = localizedContent(recipe, locale);
+  const nutrition = recipe.nutritionPerServing;
 
-  const shown = optimisticRecipe;
   return (
     <article className="recipe-page">
-      <Link className="back-link" to="/">Back to the shelf</Link>
+      <Link className="back-link" to={`/${locale}`}>{copy.back}</Link>
       <header className="recipe-hero">
         <div className="recipe-heading">
           <div className="recipe-kicker">
-            <RatingBadge rating={shown.rating} />
-            <span>Added {formatDate(shown.createdAt)}</span>
+            <RatingBadge rating={recipe.rating} />
+            <span>{copy.added} {formatDate(recipe.createdAt, locale)}</span>
           </div>
-          <h1>{shown.title}</h1>
-          {shown.summary ? <p className="recipe-summary">{shown.summary}</p> : null}
+          <h1>{content.title}</h1>
+          {content.summary ? <p className="recipe-summary">{content.summary}</p> : null}
           <dl className="recipe-facts">
-            {shown.servings ? <div><dt>Serves</dt><dd>{shown.servings}</dd></div> : null}
-            {shown.prepTimeMinutes ? <div><dt>Prep</dt><dd>{formatMinutes(shown.prepTimeMinutes)}</dd></div> : null}
-            {shown.cookTimeMinutes ? <div><dt>Cook</dt><dd>{formatMinutes(shown.cookTimeMinutes)}</dd></div> : null}
+            {recipe.servings ? <div><dt>{copy.serves}</dt><dd>{recipe.servings}</dd></div> : null}
+            {recipe.prepTimeMinutes ? <div><dt>{copy.prep}</dt><dd>{formatMinutes(recipe.prepTimeMinutes, locale)}</dd></div> : null}
+            {recipe.cookTimeMinutes ? <div><dt>{copy.cook}</dt><dd>{formatMinutes(recipe.cookTimeMinutes, locale)}</dd></div> : null}
           </dl>
-          {shown.tags?.length ? (
-            <ul className="tag-list" aria-label="Tags">
-              {shown.tags.map((tag) => <li key={tag}>{tag}</li>)}
+          {content.tags?.length ? (
+            <ul className="tag-list" aria-label={copy.tags}>
+              {content.tags.map((tag) => <li key={tag}>{tag}</li>)}
             </ul>
           ) : null}
         </div>
         <div className="hero-image">
-          {shown.image ? (
-            <img src={`/media/${shown.id}/${shown.image.filename}`} alt={shown.image.alt || shown.title} />
+          {recipe.image ? (
+            <img src={`/media/${recipe.id}/${recipe.image.filename}`} alt={content.imageAlt || recipe.image.alt || content.title} />
           ) : (
-            <span className="hero-placeholder" aria-hidden="true">{recipeInitial(shown.title)}</span>
+            <span className="hero-placeholder" aria-hidden="true">{recipeInitial(content.title, locale)}</span>
           )}
         </div>
       </header>
 
+      {nutrition ? (
+        <section className="nutrition" aria-labelledby="nutrition-title">
+          <h2 id="nutrition-title">{copy.nutrition}</h2>
+          <dl>
+            <NutritionFact label={copy.calories} value={`${formatNumber(nutrition.caloriesKcal, locale)} kcal`} />
+            <NutritionFact label={copy.protein} value={`${formatNumber(nutrition.proteinGrams, locale)} g`} />
+            <NutritionFact label={copy.carbohydrates} value={`${formatNumber(nutrition.carbohydrateGrams, locale)} g`} />
+            <NutritionFact label={copy.fat} value={`${formatNumber(nutrition.fatGrams, locale)} g`} />
+            <NutritionFact label={copy.fiber} value={`${formatNumber(nutrition.fiberGrams, locale)} g`} />
+          </dl>
+        </section>
+      ) : null}
+
       <div className="recipe-content">
         <section className="ingredients" aria-labelledby="ingredients-title">
-          <h2 id="ingredients-title">Ingredients</h2>
+          <h2 id="ingredients-title">{copy.ingredients}</h2>
           <ul>
-            {shown.ingredients.map((ingredient, index) => {
+            {content.ingredients.map((ingredient, index) => {
               const prefix = [ingredient.amount, ingredient.unit].filter(Boolean).join(" ");
               return (
                 <li key={`${ingredient.name}-${index}`}>
@@ -129,76 +97,41 @@ export function RecipePage() {
         </section>
 
         <section className="method" aria-labelledby="method-title">
-          <h2 id="method-title">Method</h2>
-          <ol>{shown.steps.map((step, index) => <li key={index}><p>{step}</p></li>)}</ol>
+          <h2 id="method-title">{copy.method}</h2>
+          <ol>{content.steps.map((step, index) => <li key={index}><p>{step}</p></li>)}</ol>
         </section>
       </div>
 
-      <section className="feedback" id="feedback" aria-labelledby="feedback-title">
-        <div className="feedback-copy">
-          <h2 id="feedback-title">After dinner</h2>
-          <p>Record the verdict and leave a note for next time.</p>
-          {shown.notes.length ? (
-            <div className="cooking-notes">
-              <h3>Cooking notes</h3>
-              {shown.notes.map((cookingNote, index) => (
-                <blockquote key={`${cookingNote.cookedAt}-${index}`}>
-                  <p>{cookingNote.note}</p>
-                  <footer>Cooked {formatDate(cookingNote.cookedAt)}</footer>
-                </blockquote>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <form className="feedback-form" onSubmit={submitFeedback}>
-          <fieldset disabled={isPending}>
-            <legend>Your verdict</legend>
-            <RatingOption value="liked" label="Liked" selected={selectedRating} onSelect={setSelectedRating} />
-            <RatingOption value="neutral" label="Not sure yet" selected={selectedRating} onSelect={setSelectedRating} />
-            <RatingOption value="disliked" label="Disliked" selected={selectedRating} onSelect={setSelectedRating} />
-          </fieldset>
-          <label htmlFor="cooked-at">When did you cook it?</label>
-          <input id="cooked-at" type="date" value={cookedAt} onChange={(event) => setCookedAt(event.target.value)} disabled={isPending} />
-          <label htmlFor="cooking-note">Note for next time</label>
-          <textarea
-            id="cooking-note"
-            rows={4}
-            maxLength={2000}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            placeholder="More lemon, less salt, double the sauce..."
-            disabled={isPending}
-          />
-          <button type="submit" disabled={isPending}>{isPending ? "Saving..." : "Save verdict"}</button>
-          {saveError ? <p className="form-message status-error" role="alert">{saveError}</p> : null}
-          {saved ? <p className="form-message status-success" role="status">Verdict saved.</p> : null}
-        </form>
-      </section>
+      {recipe.notes.length ? (
+        <section className="notes-section" aria-labelledby="notes-title">
+          <h2 id="notes-title">{copy.cookingNotes}</h2>
+          <div className="cooking-notes">
+            {recipe.notes.map((note, index) => (
+              <blockquote key={`${note.cookedAt}-${index}`}>
+                <p>{note.note}</p>
+                <footer>{copy.cooked} {formatDate(note.cookedAt, locale)}</footer>
+              </blockquote>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </article>
   );
 }
 
-function RatingOption({ value, label, selected, onSelect }: {
-  value: Rating;
-  label: string;
-  selected: Rating;
-  onSelect: (rating: Rating) => void;
-}) {
-  return (
-    <label className="rating-option">
-      <input type="radio" name="rating" value={value} checked={selected === value} onChange={() => onSelect(value)} />
-      <span>{label}</span>
-    </label>
-  );
+function NutritionFact({ label, value }: { label: string; value: string }) {
+  return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-function ErrorState({ message }: { message: string }) {
+function ErrorState({ status }: { status: number }) {
+  const locale = useLocale();
+  const copy = messages[locale];
   return (
     <section className="error-state">
-      <p className="eyebrow">Not found</p>
-      <h1>Something is off the menu.</h1>
-      <p role="alert">{message}</p>
-      <Link className="text-link" to="/">Return to the recipe shelf</Link>
+      <p className="eyebrow">{status === 404 ? copy.notFound : copy.error}</p>
+      <h1>{status === 404 ? copy.notFoundTitle : copy.serviceErrorTitle}</h1>
+      <p role="alert">{status === 404 ? copy.notFoundBody : copy.loadError}</p>
+      <Link className="text-link" to={`/${locale}`}>{copy.returnToShelf}</Link>
     </section>
   );
 }

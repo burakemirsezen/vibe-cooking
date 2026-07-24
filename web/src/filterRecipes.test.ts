@@ -27,14 +27,28 @@ const recipes: RecipeSummary[] = [
 
 describe("filterRecipes", () => {
   it("matches title, ingredients, summary, and tags without case sensitivity", () => {
-    expect(filterRecipes(recipes, "LEMON", "all").map((recipe) => recipe.id)).toEqual(["one"]);
-    expect(filterRecipes(recipes, "spaghetti", "all").map((recipe) => recipe.id)).toEqual(["two"]);
-    expect(filterRecipes(recipes, "skillet", "all").map((recipe) => recipe.id)).toEqual(["one"]);
-    expect(filterRecipes(recipes, "vegetarian", "all").map((recipe) => recipe.id)).toEqual(["two"]);
+    expect(filterRecipes(recipes, "LEMON", "all", "en").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "spaghetti", "all", "en").map((recipe) => recipe.id)).toEqual(["two"]);
+    expect(filterRecipes(recipes, "skillet", "all", "en").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "vegetarian", "all", "en").map((recipe) => recipe.id)).toEqual(["two"]);
   });
 
   it("combines text and rating filters", () => {
-    expect(filterRecipes(recipes, "chicken", "liked").map((recipe) => recipe.id)).toEqual(["one"]);
-    expect(filterRecipes(recipes, "chicken", "neutral")).toEqual([]);
+    expect(filterRecipes(recipes, "chicken", "liked", "en").map((recipe) => recipe.id)).toEqual(["one"]);
+    expect(filterRecipes(recipes, "chicken", "neutral", "en")).toEqual([]);
+  });
+
+  it("searches only the selected translation with Turkish casing", () => {
+    const bilingual: RecipeSummary = {
+      ...recipes[0],
+      translations: {
+        en: { title: "Rice pudding", ingredients: [{ name: "rice" }] },
+        tr: { title: "Fırın sütlaç", ingredients: [{ name: "pirinç" }] }
+      }
+    };
+
+    expect(filterRecipes([bilingual], "FIRIN", "all", "tr")).toHaveLength(1);
+    expect(filterRecipes([bilingual], "rice", "all", "tr")).toHaveLength(0);
+    expect(filterRecipes([bilingual], "rice", "all", "en")).toHaveLength(1);
   });
 });

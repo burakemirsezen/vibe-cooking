@@ -1,16 +1,12 @@
 import type { Rating } from "../types";
-
-const labels: Record<Rating, string> = {
-  liked: "Liked",
-  neutral: "Not rated",
-  disliked: "Disliked"
-};
+import { messages, useLocale } from "../i18n";
 
 export function RatingBadge({ rating }: { rating: Rating }) {
+  const locale = useLocale();
   return (
     <span className={`rating rating-${rating}`}>
       <span className="rating-dot" aria-hidden="true" />
-      {labels[rating]}
+      {messages[locale][rating]}
     </span>
   );
 }

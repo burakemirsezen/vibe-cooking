@@ -1,9 +1,15 @@
-import type { FeedbackInput, Recipe, RecipeSummary } from "./types";
+import type { Recipe, RecipeSummary } from "./types";
 
 interface APIErrorBody {
   error?: {
     message?: string;
   };
+}
+
+export class APIRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -23,7 +29,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // The status text remains a useful fallback for non-JSON proxy errors.
     }
-    throw new Error(body.error?.message ?? response.statusText ?? "Request failed");
+    throw new APIRequestError(body.error?.message ?? response.statusText ?? "Request failed", response.status);
   }
 
   return (await response.json()) as T;
@@ -36,13 +42,5 @@ export async function getRecipes(signal?: AbortSignal): Promise<RecipeSummary[]>
 
 export async function getRecipe(id: string, signal?: AbortSignal): Promise<Recipe> {
   const result = await request<{ recipe: Recipe }>(`/api/recipes/${encodeURIComponent(id)}`, { signal });
-  return result.recipe;
-}
-
-export async function saveFeedback(id: string, feedback: FeedbackInput): Promise<Recipe> {
-  const result = await request<{ recipe: Recipe }>(`/api/recipes/${encodeURIComponent(id)}/feedback`, {
-    method: "POST",
-    body: JSON.stringify(feedback)
-  });
   return result.recipe;
 }

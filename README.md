@@ -5,17 +5,20 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 ## What it does
 
 - Saves finalized recipes through authenticated GPT Actions
+- Stores complete English and Turkish versions of every new recipe
+- Shows estimated calories, protein, carbohydrates, fat, and fiber per serving
 - Stores each recipe as portable JSON files
 - Saves one ChatGPT-generated or user-uploaded image beside the recipe
 - Searches and filters locally in a responsive React interface
-- Records liked, neutral, or disliked verdicts and dated cooking notes
+- Publishes a read-only recipe shelf with shareable language-specific links
+- Records liked, neutral, or disliked verdicts and dated cooking notes through ChatGPT
 - Runs as one Go process with an embedded production frontend
 
 ## Architecture
 
 ```text
-ChatGPT -> Action API -> Go server -> storage
-Browser -> React app -> Go API -> storage
+ChatGPT -> authenticated Action API -> Go server -> storage
+Browser -> public read-only React app -> Go API -> storage
 ```
 
 The React application is compiled by Vite and embedded into the Go binary. Node is needed for builds and local frontend development, but no Node process runs in production.
@@ -34,8 +37,11 @@ Recipes use this layout:
 /data/
   <recipe-uuid>/
     recipe.json
+    recipe-v0.3.json
     image.webp
 ```
+
+`recipe.json` keeps the English-compatible recipe record. `recipe-v0.3.json` mirrors bilingual content and nutrition so an older binary can update ratings or notes without erasing newer fields.
 
 The file store uses temporary files and same-filesystem renames. Run one replica unless the storage layer is given cross-process coordination.
 
@@ -60,7 +66,7 @@ For React hot reload, run `go run ./cmd/vibe-cooking` and `npm --prefix web run 
 | `ACTION_API_TOKEN` | unset | Bearer token for `/api/actions/*`; at least 32 characters |
 | `PUBLIC_BASE_URL` | unset | Browser origin returned to ChatGPT, such as `https://recipes.example.com` |
 
-There is no built-in user or browser authentication. The GPT Action endpoints under `/api/actions/*` are protected by the bearer token; place the rest of the app behind whichever access control you prefer.
+There is no built-in user or browser authentication. The browser surface is intentionally public and read-only; every mutation is restricted to the bearer-protected GPT Action endpoints under `/api/actions/*`.
 
 ## ChatGPT setup
 
