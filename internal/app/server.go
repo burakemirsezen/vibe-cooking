@@ -47,7 +47,6 @@ func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *
 	mux.HandleFunc("GET /api/recipes", server.webListRecipes)
 	mux.HandleFunc("GET /api/recipes/{id}", server.webGetRecipe)
 	mux.HandleFunc("POST /api/recipes/{id}/feedback", server.webFeedback)
-	mux.HandleFunc("GET /api/recipes/{id}/export.md", server.markdownExport)
 	mux.HandleFunc("GET /media/{id}/{filename}", server.media)
 	mux.Handle("GET /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.listRecipes)))
 	mux.Handle("POST /api/actions/recipes", server.requireActionToken(http.HandlerFunc(server.createRecipe)))
@@ -341,17 +340,6 @@ func (s *Server) media(response http.ResponseWriter, request *http.Request) {
 	}
 	response.Header().Set("Cache-Control", "private, max-age=86400")
 	http.ServeFile(response, request, path)
-}
-
-func (s *Server) markdownExport(response http.ResponseWriter, request *http.Request) {
-	recipe, err := s.store.Get(request.PathValue("id"))
-	if err != nil {
-		http.NotFound(response, request)
-		return
-	}
-	response.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	response.Header().Set("Content-Disposition", `attachment; filename="recipe.md"`)
-	_, _ = io.WriteString(response, recipeMarkdown(recipe))
 }
 
 func (s *Server) recipeURL(id string) string {

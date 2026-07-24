@@ -226,24 +226,3 @@ func TestWebAPIListsStoredRecipe(t *testing.T) {
 		t.Fatalf("shelf response contains full recipe fields: %s", res.Body.String())
 	}
 }
-
-func TestMarkdownExportContainsRecipe(t *testing.T) {
-	store := NewFileStore(t.TempDir())
-	recipe, _ := store.Create(CreateRecipeInput{
-		Title:       "Charred tomato pasta",
-		Ingredients: []Ingredient{{Amount: "400", Unit: "g", Name: "tomatoes"}},
-		Steps:       []string{"Char the tomatoes"},
-	}, nil)
-	server := NewServer(store, testActionToken, nil)
-	req := httptest.NewRequest(http.MethodGet, "/api/recipes/"+recipe.ID+"/export.md", nil)
-	res := httptest.NewRecorder()
-
-	server.ServeHTTP(res, req)
-
-	if res.Code != http.StatusOK || !bytes.Contains(res.Body.Bytes(), []byte("# Charred tomato pasta")) {
-		t.Fatalf("status = %d, body = %s", res.Code, res.Body.String())
-	}
-	if got := res.Header().Get("Content-Type"); got != "text/markdown; charset=utf-8" {
-		t.Fatalf("Content-Type = %q", got)
-	}
-}

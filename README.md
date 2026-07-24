@@ -9,7 +9,6 @@ I used ChatGPT for recipes and wanted an easy way to save the ones worth making 
 - Saves one ChatGPT-generated or user-uploaded image beside the recipe
 - Searches and filters locally in a responsive React interface
 - Records liked, neutral, or disliked verdicts and dated cooking notes
-- Exports any recipe as Markdown
 - Runs as one Go process with an embedded production frontend
 
 ## Architecture

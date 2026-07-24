@@ -102,7 +102,6 @@ export function RecipePage() {
               {shown.tags.map((tag) => <li key={tag}>{tag}</li>)}
             </ul>
           ) : null}
-          <a className="export-link" href={`/api/recipes/${shown.id}/export.md`}>Download Markdown</a>
         </div>
         <div className="hero-image">
           {shown.image ? (
@@ -115,7 +114,6 @@ export function RecipePage() {
 
       <div className="recipe-content">
         <section className="ingredients" aria-labelledby="ingredients-title">
-          <p className="section-number">01</p>
           <h2 id="ingredients-title">Ingredients</h2>
           <ul>
             {shown.ingredients.map((ingredient, index) => {
@@ -131,7 +129,6 @@ export function RecipePage() {
         </section>
 
         <section className="method" aria-labelledby="method-title">
-          <p className="section-number">02</p>
           <h2 id="method-title">Method</h2>
           <ol>{shown.steps.map((step, index) => <li key={index}><p>{step}</p></li>)}</ol>
         </section>
@@ -139,7 +136,6 @@ export function RecipePage() {
 
       <section className="feedback" id="feedback" aria-labelledby="feedback-title">
         <div className="feedback-copy">
-          <p className="section-number">03</p>
           <h2 id="feedback-title">After dinner</h2>
           <p>Record the verdict and leave a note for next time.</p>
           {shown.notes.length ? (
