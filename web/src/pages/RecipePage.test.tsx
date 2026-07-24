@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -29,7 +29,6 @@ const recipe: Recipe = {
 
 afterEach(() => {
   cleanup();
-  Reflect.deleteProperty(navigator, "wakeLock");
   vi.restoreAllMocks();
 });
 
@@ -105,7 +104,7 @@ describe("RecipePage", () => {
     expect(screen.getByText(/Last cooked 25 Jul 2026/)).toBeTruthy();
   });
 
-  it("scales parseable ingredient amounts and provides an ephemeral cooking checklist", async () => {
+  it("scales parseable ingredient amounts", async () => {
     const scalable: Recipe = {
       ...recipe,
       servings: 2,
@@ -113,9 +112,6 @@ describe("RecipePage", () => {
       steps: ["Rinse", "Cook"],
       translations: undefined
     };
-    const release = vi.fn().mockResolvedValue(undefined);
-    const request = vi.fn().mockResolvedValue({ release });
-    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request } });
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ recipe: scalable }), { status: 200 })
     );
@@ -130,16 +126,6 @@ describe("RecipePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Increase servings" }));
     expect(screen.getByText("2.25 cups")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Start cooking" }));
-    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
-    expect(screen.getByText("0 of 3 complete")).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: /rice/i }));
-    expect(screen.getByText("1 of 3 complete")).toBeTruthy();
-    await waitFor(() => expect(request).toHaveBeenCalledWith("screen"));
-
-    fireEvent.click(screen.getByRole("button", { name: "Exit cooking mode" }));
-    await waitFor(() => expect(release).toHaveBeenCalledOnce());
-    expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
   });
 
   it("preserves the originating shelf URL in back links and retries transient failures", async () => {

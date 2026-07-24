@@ -136,8 +136,8 @@ paths:
   /api/actions/recipes/{id}/update:
     post:
       operationId: updateRecipe
-      summary: Replace a saved recipe
-      description: Replaces the editable recipe fields while preserving its ID, rating, cooking notes, and current image unless a replacement or removal is requested.
+      summary: Update selected recipe fields
+      description: Updates only supplied fields while preserving omitted recipe fields, its ID, rating, cooking notes, and current image unless a replacement or removal is requested. Send at least one changed field in addition to expectedUpdatedAt.
       x-openai-isConsequential: true
       parameters:
         - name: id
@@ -299,6 +299,51 @@ components:
           $ref: "#/components/schemas/RecipeContent"
         tr:
           $ref: "#/components/schemas/RecipeContent"
+    RecipeContentPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Only supplied fields are changed. Empty summary, tags, or imageAlt values intentionally clear those fields.
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        summary:
+          type: string
+          maxLength: 1000
+        ingredients:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Ingredient"
+          description: Complete replacement ingredient array for this language when supplied.
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 4000
+          description: Complete replacement step array for this language when supplied.
+        tags:
+          type: array
+          maxItems: 30
+          items:
+            type: string
+        imageAlt:
+          type: string
+          maxLength: 300
+    RecipeTranslationsPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: Include only languages with changed fields. Empty language objects are rejected.
+      properties:
+        en:
+          $ref: "#/components/schemas/RecipeContentPatch"
+        tr:
+          $ref: "#/components/schemas/RecipeContentPatch"
     NutritionPerServing:
       type: object
       additionalProperties: false
@@ -399,17 +444,22 @@ components:
           description: At most one generated or uploaded image from the conversation. ChatGPT supplies temporary file metadata at runtime.
     UpdateRecipe:
       type: object
+      minProperties: 2
       additionalProperties: false
-      required: [expectedUpdatedAt, translations, nutritionPerServing, servings]
+      required: [expectedUpdatedAt]
+      dependentRequired:
+        imageSourceType: [openaiFileIdRefs]
+      description: Partial recipe update. Send only changed fields; a request with no changed field is rejected.
       properties:
         expectedUpdatedAt:
           type: string
           format: date-time
           description: The recipe's updatedAt value returned by getRecipe. Prevents overwriting a newer change.
         translations:
-          $ref: "#/components/schemas/RecipeTranslations"
+          $ref: "#/components/schemas/RecipeTranslationsPatch"
         nutritionPerServing:
           $ref: "#/components/schemas/NutritionPerServing"
+          description: Complete recalculated nutrition per serving. Required whenever servings or either language's ingredients are supplied if the saved recipe currently has nutrition.
         servings:
           type: integer
           minimum: 1
@@ -422,15 +472,17 @@ components:
         imageSourceType:
           type: string
           enum: [generated, uploaded]
+          description: Classification for a replacement image. May only be supplied with a non-empty openaiFileIdRefs array.
         openaiFileIdRefs:
           type: array
+          minItems: 1
           maxItems: 1
           items:
             type: string
           description: A new generated or uploaded image to replace the current image. Omit this field to preserve the current image.
         removeImage:
           type: boolean
-          default: false
+          enum: [true]
           description: Set to true to remove the current image. Cannot be combined with openaiFileIdRefs.
     Feedback:
       type: object

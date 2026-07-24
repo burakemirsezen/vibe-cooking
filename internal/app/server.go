@@ -59,15 +59,29 @@ type actionCreateRecipeInput struct {
 }
 
 type actionUpdateRecipeInput struct {
-	ExpectedUpdatedAt   time.Time             `json:"expectedUpdatedAt"`
-	Translations        *RecipeTranslations   `json:"translations"`
-	NutritionPerServing *actionNutritionInput `json:"nutritionPerServing"`
-	Servings            int                   `json:"servings"`
-	PrepTimeMinutes     int                   `json:"prepTimeMinutes,omitempty"`
-	CookTimeMinutes     int                   `json:"cookTimeMinutes,omitempty"`
-	ImageSourceType     string                `json:"imageSourceType,omitempty"`
-	OpenAIFileIDRefs    []OpenAIFileRef       `json:"openaiFileIdRefs,omitempty"`
-	RemoveImage         bool                  `json:"removeImage,omitempty"`
+	ExpectedUpdatedAt   time.Time                `json:"expectedUpdatedAt"`
+	Translations        *actionTranslationsPatch `json:"translations"`
+	NutritionPerServing *actionNutritionInput    `json:"nutritionPerServing"`
+	Servings            *int                     `json:"servings"`
+	PrepTimeMinutes     *int                     `json:"prepTimeMinutes"`
+	CookTimeMinutes     *int                     `json:"cookTimeMinutes"`
+	ImageSourceType     *string                  `json:"imageSourceType"`
+	OpenAIFileIDRefs    *[]OpenAIFileRef         `json:"openaiFileIdRefs"`
+	RemoveImage         *bool                    `json:"removeImage"`
+}
+
+type actionTranslationsPatch struct {
+	EN *actionRecipeContentPatch `json:"en"`
+	TR *actionRecipeContentPatch `json:"tr"`
+}
+
+type actionRecipeContentPatch struct {
+	Title       *string       `json:"title"`
+	Summary     *string       `json:"summary"`
+	Ingredients *[]Ingredient `json:"ingredients"`
+	Steps       *[]string     `json:"steps"`
+	Tags        *[]string     `json:"tags"`
+	ImageAlt    *string       `json:"imageAlt"`
 }
 
 func NewServer(store *FileStore, actionToken string, imageClient *http.Client) *Server {
@@ -232,22 +246,34 @@ func (s *Server) updateRecipe(response http.ResponseWriter, request *http.Reques
 	if !decodeJSON(response, request, &actionInput) {
 		return
 	}
-	input, err := actionInput.recipeInput()
-	if err != nil {
-		s.handleAPIError(response, err)
-		return
-	}
-	input, err = prepareUpdateInput(input)
-	if err != nil {
-		s.handleAPIError(response, err)
-		return
-	}
-	if input.ExpectedUpdatedAt.IsZero() {
+	if actionInput.ExpectedUpdatedAt.IsZero() {
 		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "expectedUpdatedAt is required")
 		return
 	}
-	if input.RemoveImage && len(input.OpenAIFileIDRefs) > 0 {
+	if err := actionInput.validatePatch(); err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	if actionInput.removeImage() && len(actionInput.openAIFileIDRefs()) > 0 {
 		writeAPIError(response, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "removeImage cannot be used with a replacement image")
+		return
+	}
+	current, err := s.store.Get(request.PathValue("id"))
+	if err != nil {
+		s.handleAPIError(response, err)
+		return
+	}
+	if !current.UpdatedAt.Equal(actionInput.ExpectedUpdatedAt.UTC()) {
+		s.handleAPIError(response, ErrConflict)
+		return
+	}
+	if current.NutritionPerServing != nil && actionInput.affectsNutrition() && actionInput.NutritionPerServing == nil {
+		s.handleAPIError(response, &ValidationError{Message: "nutritionPerServing is required when servings or ingredients are supplied for a recipe with nutrition"})
+		return
+	}
+	input, err := actionInput.merge(current)
+	if err != nil {
+		s.handleAPIError(response, err)
 		return
 	}
 	image, err := s.downloadRecipeImage(request, input.OpenAIFileIDRefs, input.ImageAlt, input.ImageSourceType)
@@ -302,19 +328,149 @@ func (input actionCreateRecipeInput) recipeInput() (CreateRecipeInput, error) {
 	}, nil
 }
 
-func (input actionUpdateRecipeInput) recipeInput() (UpdateRecipeInput, error) {
-	nutrition, err := input.NutritionPerServing.nutrition()
-	if err != nil {
-		return UpdateRecipeInput{}, err
+func (input actionUpdateRecipeInput) validatePatch() error {
+	if input.Servings != nil && *input.Servings <= 0 {
+		return &ValidationError{Message: "servings must be greater than zero"}
 	}
-	if err := validateActionRecipeContract(input.Translations, nutrition, input.Servings); err != nil {
-		return UpdateRecipeInput{}, err
+	if input.Translations != nil {
+		if input.Translations.EN == nil && input.Translations.TR == nil {
+			return &ValidationError{Message: "translations must include a changed English or Turkish field"}
+		}
+		if input.Translations.EN != nil && !input.Translations.EN.hasChanges() {
+			return &ValidationError{Message: "English translation patch must include a changed field"}
+		}
+		if input.Translations.TR != nil && !input.Translations.TR.hasChanges() {
+			return &ValidationError{Message: "Turkish translation patch must include a changed field"}
+		}
+	}
+	if input.ImageSourceType != nil && len(input.openAIFileIDRefs()) == 0 {
+		return &ValidationError{Message: "imageSourceType requires a replacement image"}
+	}
+	if !input.hasChanges() {
+		return &ValidationError{Message: "at least one recipe field must be supplied"}
+	}
+	return nil
+}
+
+func (input actionUpdateRecipeInput) hasChanges() bool {
+	return input.Translations != nil || input.NutritionPerServing != nil || input.Servings != nil ||
+		input.PrepTimeMinutes != nil || input.CookTimeMinutes != nil || len(input.openAIFileIDRefs()) > 0 || input.removeImage()
+}
+
+func (input actionUpdateRecipeInput) affectsNutrition() bool {
+	if input.Servings != nil {
+		return true
+	}
+	if input.Translations == nil {
+		return false
+	}
+	return input.Translations.EN != nil && input.Translations.EN.Ingredients != nil ||
+		input.Translations.TR != nil && input.Translations.TR.Ingredients != nil
+}
+
+func (patch actionRecipeContentPatch) hasChanges() bool {
+	return patch.Title != nil || patch.Summary != nil || patch.Ingredients != nil || patch.Steps != nil || patch.Tags != nil || patch.ImageAlt != nil
+}
+
+func (input actionUpdateRecipeInput) merge(recipe Recipe) (UpdateRecipeInput, error) {
+	nutrition := recipe.NutritionPerServing
+	if input.NutritionPerServing != nil {
+		var err error
+		nutrition, err = input.NutritionPerServing.nutrition()
+		if err != nil {
+			return UpdateRecipeInput{}, err
+		}
+	}
+	translations := recipe.Translations
+	if input.Translations != nil {
+		base := RecipeContent{
+			Title: recipe.Title, Summary: recipe.Summary, Ingredients: recipe.Ingredients,
+			Steps: recipe.Steps, Tags: recipe.Tags, ImageAlt: recipeImageAlt(recipe),
+		}
+		merged := RecipeTranslations{EN: base, TR: base}
+		if recipe.Translations != nil {
+			merged = *recipe.Translations
+		}
+		if input.Translations.EN != nil {
+			merged.EN = input.Translations.EN.merge(merged.EN)
+		}
+		if input.Translations.TR != nil {
+			merged.TR = input.Translations.TR.merge(merged.TR)
+		}
+		translations = &merged
+	}
+	servings := recipe.Servings
+	if input.Servings != nil {
+		servings = *input.Servings
+	}
+	prepTimeMinutes := recipe.PrepTimeMinutes
+	if input.PrepTimeMinutes != nil {
+		prepTimeMinutes = *input.PrepTimeMinutes
+	}
+	cookTimeMinutes := recipe.CookTimeMinutes
+	if input.CookTimeMinutes != nil {
+		cookTimeMinutes = *input.CookTimeMinutes
+	}
+	imageSourceType := ""
+	if input.ImageSourceType != nil {
+		imageSourceType = *input.ImageSourceType
+	}
+	imageAlt := recipeImageAlt(recipe)
+	if translations != nil {
+		imageAlt = translations.EN.ImageAlt
 	}
 	return UpdateRecipeInput{
-		ExpectedUpdatedAt: input.ExpectedUpdatedAt, Translations: input.Translations, NutritionPerServing: nutrition,
-		Servings: input.Servings, PrepTimeMinutes: input.PrepTimeMinutes, CookTimeMinutes: input.CookTimeMinutes,
-		ImageSourceType: input.ImageSourceType, OpenAIFileIDRefs: input.OpenAIFileIDRefs, RemoveImage: input.RemoveImage,
+		ExpectedUpdatedAt: input.ExpectedUpdatedAt,
+		Title:             recipe.Title, Summary: recipe.Summary, Servings: servings,
+		PrepTimeMinutes: prepTimeMinutes, CookTimeMinutes: cookTimeMinutes,
+		Ingredients: recipe.Ingredients, Steps: recipe.Steps, Tags: recipe.Tags,
+		ImageAlt: imageAlt, ImageSourceType: imageSourceType,
+		OpenAIFileIDRefs: input.openAIFileIDRefs(), RemoveImage: input.removeImage(),
+		Translations: translations, NutritionPerServing: nutrition,
 	}, nil
+}
+
+func (patch actionRecipeContentPatch) merge(content RecipeContent) RecipeContent {
+	if patch.Title != nil {
+		content.Title = *patch.Title
+	}
+	if patch.Summary != nil {
+		content.Summary = *patch.Summary
+	}
+	if patch.Ingredients != nil {
+		content.Ingredients = *patch.Ingredients
+	}
+	if patch.Steps != nil {
+		content.Steps = *patch.Steps
+	}
+	if patch.Tags != nil {
+		content.Tags = *patch.Tags
+	}
+	if patch.ImageAlt != nil {
+		content.ImageAlt = *patch.ImageAlt
+	}
+	return content
+}
+
+func (input actionUpdateRecipeInput) openAIFileIDRefs() []OpenAIFileRef {
+	if input.OpenAIFileIDRefs == nil {
+		return nil
+	}
+	return *input.OpenAIFileIDRefs
+}
+
+func (input actionUpdateRecipeInput) removeImage() bool {
+	return input.RemoveImage != nil && *input.RemoveImage
+}
+
+func recipeImageAlt(recipe Recipe) string {
+	if recipe.Translations != nil {
+		return recipe.Translations.EN.ImageAlt
+	}
+	if recipe.Image != nil {
+		return recipe.Image.Alt
+	}
+	return ""
 }
 
 func (input *actionNutritionInput) nutrition() (*Nutrition, error) {

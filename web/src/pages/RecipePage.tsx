@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
 import { APIRequestError, getRecipe } from "../api";
@@ -9,10 +9,6 @@ import { shelfDestination } from "../navigationState";
 import { scaleAmount } from "../recipeQoL";
 import type { Recipe } from "../types";
 
-interface ScreenWakeLock {
-  release: () => Promise<void>;
-}
-
 export function RecipePage() {
   const { id = "" } = useParams();
   const locale = useLocale();
@@ -22,17 +18,12 @@ export function RecipePage() {
   const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [targetServings, setTargetServings] = useState<number | null>(null);
-  const [isCooking, setIsCooking] = useState(false);
-  const [completedItems, setCompletedItems] = useState<Set<string>>(new Set());
-  const wakeLock = useRef<ScreenWakeLock | null>(null);
   const shelfTo = shelfDestination(location.state, locale);
 
   useEffect(() => {
     const controller = new AbortController();
     setRecipe(null);
     setLoadErrorStatus(null);
-    setIsCooking(false);
-    setCompletedItems(new Set());
     getRecipe(id, controller.signal)
       .then((nextRecipe) => {
         setRecipe(nextRecipe);
@@ -59,59 +50,8 @@ export function RecipePage() {
     }
   }, [copy, loadErrorStatus, locale, recipe]);
 
-  useEffect(() => {
-    if (!isCooking) return;
-    let cancelled = false;
-    const wakeLockManager = (navigator as Navigator & {
-      wakeLock?: { request: (type: "screen") => Promise<ScreenWakeLock> };
-    }).wakeLock;
-    let requestPending = false;
-
-    async function requestWakeLock() {
-      if (!wakeLockManager || document.visibilityState !== "visible" || wakeLock.current || requestPending) return;
-      requestPending = true;
-      try {
-        const lock = await wakeLockManager.request("screen");
-        if (cancelled || document.visibilityState !== "visible" || wakeLock.current) await lock.release();
-        else wakeLock.current = lock;
-      } catch {
-        // Cooking mode remains useful when wake lock is unsupported or denied.
-      } finally {
-        requestPending = false;
-      }
-    }
-
-    function releaseWakeLock() {
-      const lock = wakeLock.current;
-      wakeLock.current = null;
-      void lock?.release().catch(() => undefined);
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === "visible") void requestWakeLock();
-      else releaseWakeLock();
-    }
-
-    void requestWakeLock();
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      releaseWakeLock();
-    };
-  }, [isCooking]);
-
   function retry() {
     setLoadAttempt((attempt) => attempt + 1);
-  }
-
-  function toggleCompleted(key: string) {
-    setCompletedItems((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   }
 
   if (loadErrorStatus !== null) return <ErrorState status={loadErrorStatus} shelfTo={shelfTo} onRetry={retry} />;
@@ -120,27 +60,14 @@ export function RecipePage() {
   const content = localizedContent(recipe, locale);
   const nutrition = recipe.nutritionPerServing;
   const servingMultiplier = recipe.servings && targetServings ? targetServings / recipe.servings : 1;
-  const checklistTotal = content.ingredients.length + content.steps.length;
   const lastCookedAt = recipe.lastCookedAt ?? recipe.notes.reduce<string | undefined>((latest, note) => {
     const cookedAt = Date.parse(note.cookedAt);
     return !Number.isNaN(cookedAt) && (!latest || cookedAt > Date.parse(latest)) ? note.cookedAt : latest;
   }, undefined);
 
   return (
-    <article className={`recipe-page${isCooking ? " cooking-mode" : ""}`}>
-      <div className="recipe-topbar">
-        <Link className="back-link" to={shelfTo}>{copy.back}</Link>
-        <button className="cooking-toggle" type="button" aria-pressed={isCooking} onClick={() => setIsCooking((active) => !active)}>
-          {isCooking ? copy.exitCooking : copy.startCooking}
-        </button>
-      </div>
-      {isCooking ? (
-        <section className="cooking-progress" aria-label={copy.cookingMode}>
-          <strong>{copy.cookingMode}</strong>
-          <progress value={completedItems.size} max={Math.max(checklistTotal, 1)} />
-          <span aria-live="polite">{copy.cookingProgress(completedItems.size, checklistTotal)}</span>
-        </section>
-      ) : null}
+    <article className="recipe-page">
+      <Link className="back-link" to={shelfTo}>{copy.back}</Link>
       <header className="recipe-hero">
         <div className="recipe-heading">
           <div className="recipe-kicker">
@@ -200,17 +127,8 @@ export function RecipePage() {
             {content.ingredients.map((ingredient, index) => {
               const amount = scaleAmount(ingredient.amount, servingMultiplier);
               const prefix = [amount, ingredient.unit].filter(Boolean).join(" ");
-              const itemKey = `ingredient-${index}`;
               return (
-                <li className={completedItems.has(itemKey) ? "is-complete" : undefined} key={`${ingredient.name}-${index}`}>
-                  {isCooking ? (
-                    <input
-                      type="checkbox"
-                      checked={completedItems.has(itemKey)}
-                      aria-label={[prefix, ingredient.name, ingredient.notes].filter(Boolean).join(" ")}
-                      onChange={() => toggleCompleted(itemKey)}
-                    />
-                  ) : null}
+                <li key={`${ingredient.name}-${index}`}>
                   {prefix ? <strong>{prefix}</strong> : <span />}
                   <span>{ingredient.name}{ingredient.notes ? <small> {ingredient.notes}</small> : null}</span>
                 </li>
@@ -221,22 +139,7 @@ export function RecipePage() {
 
         <section className="method" aria-labelledby="method-title">
           <h2 id="method-title">{copy.method}</h2>
-          <ol>{content.steps.map((step, index) => {
-            const itemKey = `step-${index}`;
-            return (
-              <li className={completedItems.has(itemKey) ? "is-complete" : undefined} key={index}>
-                {isCooking ? (
-                  <input
-                    type="checkbox"
-                    checked={completedItems.has(itemKey)}
-                    aria-label={`${copy.method} ${index + 1}: ${step}`}
-                    onChange={() => toggleCompleted(itemKey)}
-                  />
-                ) : null}
-                <p>{step}</p>
-              </li>
-            );
-          })}</ol>
+          <ol>{content.steps.map((step, index) => <li key={index}><p>{step}</p></li>)}</ol>
         </section>
       </div>
 

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -182,6 +183,424 @@ func TestActionAPIUpdatesAndDeletesRecipe(t *testing.T) {
 	if deleteResponse.Code != http.StatusOK || !bytes.Contains(deleteResponse.Body.Bytes(), []byte(`"deletedId":"`+recipe.ID+`"`)) {
 		t.Fatalf("delete status = %d, body = %s", deleteResponse.Code, deleteResponse.Body.String())
 	}
+}
+
+func TestActionAPIPartialUpdatePreservesOmittedFields(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Servings: 4, PrepTimeMinutes: 20, CookTimeMinutes: 35,
+		Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Tomato soup", Summary: "Bright and rich", Ingredients: []Ingredient{{Amount: "6", Name: "tomatoes"}}, Steps: []string{"Roast", "Blend"}, Tags: []string{"soup", "dinner"}, ImageAlt: "A red bowl of soup"},
+			TR: RecipeContent{Title: "Domates çorbası", Summary: "Canlı ve yoğun", Ingredients: []Ingredient{{Amount: "6", Name: "domates"}}, Steps: []string{"Közleyin", "Çekin"}, Tags: []string{"çorba", "akşam"}, ImageAlt: "Kırmızı bir kase çorba"},
+		},
+		NutritionPerServing: &Nutrition{CaloriesKcal: 180, ProteinGrams: 5, CarbohydrateGrams: 24, FatGrams: 8, FiberGrams: 6},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "A red bowl of soup", SourceType: "generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"prepTimeMinutes":   0,
+	})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, err := store.Get(recipe.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := recipe
+	expected.PrepTimeMinutes = 0
+	expected.UpdatedAt = updated.UpdatedAt
+	if !reflect.DeepEqual(updated, expected) {
+		t.Fatalf("updated recipe = %#v, want %#v", updated, expected)
+	}
+}
+
+func TestActionAPIPartialTranslationUpdatePreservesOtherContent(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 2, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Rice pudding", Summary: "Creamy", Ingredients: []Ingredient{{Name: "rice"}}, Steps: []string{"Simmer"}, Tags: []string{"dessert"}, ImageAlt: "Rice pudding"},
+		TR: RecipeContent{Title: "Sütlaç", Summary: "Fırınlanmış", Ingredients: []Ingredient{{Name: "pirinç"}}, Steps: []string{"Pişirin"}, Tags: []string{"tatlı"}, ImageAlt: "Bir kase sütlaç"},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"translations": map[string]any{
+			"tr": map[string]any{"title": "Fırın sütlaç"},
+		},
+	})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, _ := store.Get(recipe.ID)
+	if !reflect.DeepEqual(updated.Translations.EN, recipe.Translations.EN) {
+		t.Fatalf("English translation = %#v, want %#v", updated.Translations.EN, recipe.Translations.EN)
+	}
+	expectedTurkish := recipe.Translations.TR
+	expectedTurkish.Title = "Fırın sütlaç"
+	if !reflect.DeepEqual(updated.Translations.TR, expectedTurkish) {
+		t.Fatalf("Turkish translation = %#v, want %#v", updated.Translations.TR, expectedTurkish)
+	}
+}
+
+func TestActionAPILegacyTranslationPatchPreservesImageAlt(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "A steaming bowl of soup", SourceType: "generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"translations": map[string]any{
+			"tr": map[string]any{"title": "Çorba"},
+		},
+	})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, err := store.Get(recipe.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Image == nil || updated.Image.Alt != "A steaming bowl of soup" || updated.Translations == nil || updated.Translations.EN.ImageAlt != "A steaming bowl of soup" {
+		t.Fatalf("updated recipe = %#v, want preserved image alt", updated)
+	}
+}
+
+func TestActionAPIRequiresNutritionWithNutritionAffectingPatch(t *testing.T) {
+	createRecipe := func(t *testing.T) (*FileStore, Recipe) {
+		t.Helper()
+		store := NewFileStore(t.TempDir())
+		recipe, err := store.Create(CreateRecipeInput{Servings: 2, Translations: &RecipeTranslations{
+			EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}},
+			TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Pişirin"}},
+		}, NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 4, CarbohydrateGrams: 12, FatGrams: 4, FiberGrams: 2}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store, recipe
+	}
+	tests := map[string]map[string]any{
+		"servings":            {"servings": 4},
+		"English ingredients": {"translations": map[string]any{"en": map[string]any{"ingredients": []Ingredient{{Name: "stock"}, {Name: "cream"}}}}},
+		"Turkish ingredients": {"translations": map[string]any{"tr": map[string]any{"ingredients": []Ingredient{{Name: "et suyu"}, {Name: "krema"}}}}},
+	}
+
+	for name, patch := range tests {
+		t.Run(name, func(t *testing.T) {
+			store, recipe := createRecipe(t)
+			patch["expectedUpdatedAt"] = recipe.UpdatedAt
+			response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, patch)
+			if response.Code != http.StatusUnprocessableEntity || !bytes.Contains(response.Body.Bytes(), []byte("nutritionPerServing is required")) {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestActionAPIAcceptsNutritionWithNutritionAffectingPatch(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 2, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}},
+		TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Pişirin"}},
+	}, NutritionPerServing: &Nutrition{CaloriesKcal: 100, ProteinGrams: 4, CarbohydrateGrams: 12, FatGrams: 4, FiberGrams: 2}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"servings":          4,
+		"nutritionPerServing": Nutrition{
+			CaloriesKcal: 50, ProteinGrams: 2, CarbohydrateGrams: 6, FatGrams: 2, FiberGrams: 1,
+		},
+	})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, _ := store.Get(recipe.ID)
+	if updated.Servings != 4 || updated.NutritionPerServing == nil || updated.NutritionPerServing.CaloriesKcal != 50 {
+		t.Fatalf("updated recipe = %#v", updated)
+	}
+}
+
+func TestActionAPIPartialTranslationAllowsExplicitClearing(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 2, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Salad", Summary: "Crisp", Ingredients: []Ingredient{{Name: "lettuce"}}, Steps: []string{"Toss"}, Tags: []string{"quick"}, ImageAlt: "Green salad"},
+		TR: RecipeContent{Title: "Salata", Summary: "Çıtır", Ingredients: []Ingredient{{Name: "marul"}}, Steps: []string{"Karıştırın"}, Tags: []string{"hızlı"}, ImageAlt: "Yeşil salata"},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"translations": map[string]any{
+			"en": map[string]any{"summary": "", "tags": []string{}, "imageAlt": ""},
+		},
+	})
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, _ := store.Get(recipe.ID)
+	if updated.Translations.EN.Summary != "" || len(updated.Translations.EN.Tags) != 0 || updated.Translations.EN.ImageAlt != "" {
+		t.Fatalf("English clearable fields = %#v, want empty", updated.Translations.EN)
+	}
+	if !reflect.DeepEqual(updated.Translations.TR, recipe.Translations.TR) {
+		t.Fatalf("Turkish translation = %#v, want %#v", updated.Translations.TR, recipe.Translations.TR)
+	}
+}
+
+func TestActionAPIRejectsNoOpUpdate(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+	tests := map[string]map[string]any{
+		"timestamp only":     {"expectedUpdatedAt": recipe.UpdatedAt},
+		"empty translations": {"expectedUpdatedAt": recipe.UpdatedAt, "translations": map[string]any{}},
+		"empty English":      {"expectedUpdatedAt": recipe.UpdatedAt, "translations": map[string]any{"en": map[string]any{}}},
+		"empty Turkish":      {"expectedUpdatedAt": recipe.UpdatedAt, "translations": map[string]any{"tr": map[string]any{}}},
+		"remove false":       {"expectedUpdatedAt": recipe.UpdatedAt, "removeImage": false},
+		"empty image refs":   {"expectedUpdatedAt": recipe.UpdatedAt, "openaiFileIdRefs": []OpenAIFileRef{}},
+		"no-op controls":     {"expectedUpdatedAt": recipe.UpdatedAt, "removeImage": false, "openaiFileIdRefs": []OpenAIFileRef{}},
+	}
+
+	for name, payload := range tests {
+		t.Run(name, func(t *testing.T) {
+			response := actionUpdateRequest(t, server, recipe.ID, payload)
+			if response.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
+func TestActionAPIPartialUpdateConflictsWhenStale(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddFeedback(recipe.ID, FeedbackInput{Note: "More pepper"}); err != nil {
+		t.Fatal(err)
+	}
+	downloads := 0
+	client := &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		downloads++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(encodedPNG(t, 2, 2)))}, nil
+	})}
+	server := NewServer(store, testActionToken, client)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"openaiFileIdRefs": []OpenAIFileRef{{
+			MIMEType: "image/png", DownloadLink: "https://files.oaiusercontent.com/replacement.png",
+		}},
+	})
+
+	if response.Code != http.StatusConflict || !bytes.Contains(response.Body.Bytes(), []byte(`"code":"CONFLICT"`)) {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if downloads != 0 {
+		t.Fatalf("image downloads = %d, want 0 for stale update", downloads)
+	}
+}
+
+func TestActionAPIValidatesImageControls(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{
+		Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"},
+	}, &StoredImage{Data: []byte("image"), Extension: ".webp", Alt: "Soup", SourceType: "generated"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"imageSourceType":   "generated",
+		"openaiFileIdRefs":  []OpenAIFileRef{},
+	})
+	if response.Code != http.StatusUnprocessableEntity || !bytes.Contains(response.Body.Bytes(), []byte("imageSourceType requires a replacement image")) {
+		t.Fatalf("source-only status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	response = actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"prepTimeMinutes":   5,
+		"removeImage":       false,
+		"openaiFileIdRefs":  []OpenAIFileRef{},
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("no-op controls with patch status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, err := store.Get(recipe.ID)
+	if err != nil || updated.Image == nil || updated.PrepTimeMinutes != 5 {
+		t.Fatalf("updated recipe = %#v, error = %v", updated, err)
+	}
+
+	response = actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": updated.UpdatedAt,
+		"removeImage":       true,
+		"openaiFileIdRefs":  []OpenAIFileRef{},
+	})
+	if response.Code != http.StatusOK {
+		t.Fatalf("remove status = %d, body = %s", response.Code, response.Body.String())
+	}
+	updated, err = store.Get(recipe.ID)
+	if err != nil || updated.Image != nil {
+		t.Fatalf("removed image recipe = %#v, error = %v", updated, err)
+	}
+}
+
+func TestActionAPIPartialUpdateConflictsAfterFetch(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloadStarted := make(chan struct{})
+	releaseDownload := make(chan struct{})
+	imageData := encodedPNG(t, 2, 2)
+	client := &http.Client{Transport: roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		close(downloadStarted)
+		<-releaseDownload
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(imageData))}, nil
+	})}
+	server := NewServer(store, testActionToken, client)
+	responseChannel := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		responseChannel <- actionUpdateRequest(t, server, recipe.ID, map[string]any{
+			"expectedUpdatedAt": recipe.UpdatedAt,
+			"openaiFileIdRefs": []OpenAIFileRef{{
+				MIMEType: "image/png", DownloadLink: "https://files.oaiusercontent.com/replacement.png",
+			}},
+		})
+	}()
+	<-downloadStarted
+	if _, err := store.AddFeedback(recipe.ID, FeedbackInput{Note: "Changed after handler fetch"}); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseDownload)
+	response := <-responseChannel
+
+	if response.Code != http.StatusConflict || !bytes.Contains(response.Body.Bytes(), []byte(`"code":"CONFLICT"`)) {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func TestActionAPIPartialUpdateSupportsLegacyRecipes(t *testing.T) {
+	t.Run("unrelated field preserves absent details", func(t *testing.T) {
+		store := NewFileStore(t.TempDir())
+		recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, map[string]any{
+			"expectedUpdatedAt": recipe.UpdatedAt,
+			"servings":          2,
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		updated, _ := store.Get(recipe.ID)
+		if updated.Translations != nil || updated.NutritionPerServing != nil || updated.Title != recipe.Title || !reflect.DeepEqual(updated.Ingredients, recipe.Ingredients) {
+			t.Fatalf("updated legacy recipe = %#v", updated)
+		}
+	})
+
+	t.Run("translated field creates valid explicit translations", func(t *testing.T) {
+		store := NewFileStore(t.TempDir())
+		recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, map[string]any{
+			"expectedUpdatedAt": recipe.UpdatedAt,
+			"translations": map[string]any{
+				"tr": map[string]any{"title": "Çorba"},
+			},
+		})
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+		}
+		updated, _ := store.Get(recipe.ID)
+		if updated.Translations == nil || updated.Translations.EN.Title != "Soup" || updated.Translations.TR.Title != "Çorba" || len(updated.Translations.TR.Ingredients) == 0 || len(updated.Translations.TR.Steps) == 0 {
+			t.Fatalf("updated legacy translations = %#v", updated.Translations)
+		}
+	})
+}
+
+func TestActionAPIPartialUpdateValidatesSuppliedArrays(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Servings: 2, Translations: &RecipeTranslations{
+		EN: RecipeContent{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}},
+		TR: RecipeContent{Title: "Çorba", Ingredients: []Ingredient{{Name: "et suyu"}}, Steps: []string{"Pişirin"}},
+	}, NutritionPerServing: &Nutrition{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := actionUpdateRequest(t, NewServer(store, testActionToken, nil), recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"translations": map[string]any{
+			"en": map[string]any{"ingredients": []Ingredient{}},
+		},
+	})
+	if response.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func TestActionAPIPartialUpdateRejectsUnknownFields(t *testing.T) {
+	store := NewFileStore(t.TempDir())
+	recipe, err := store.Create(CreateRecipeInput{Title: "Soup", Ingredients: []Ingredient{{Name: "stock"}}, Steps: []string{"Simmer"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(store, testActionToken, nil)
+
+	response := actionUpdateRequest(t, server, recipe.ID, map[string]any{
+		"expectedUpdatedAt": recipe.UpdatedAt,
+		"title":             "Legacy top-level title",
+	})
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
+func actionUpdateRequest(t *testing.T, server *Server, id string, payload map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/actions/recipes/"+id+"/update", bytes.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+testActionToken)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	return response
 }
 
 func TestPublicAPIReturnsRatingMarkerAndDerivedCookingFields(t *testing.T) {
@@ -370,6 +789,22 @@ func TestSecurityHeadersArePresent(t *testing.T) {
 	}
 	if got := res.Header().Get("Content-Security-Policy"); got == "" {
 		t.Fatal("Content-Security-Policy is missing")
+	}
+}
+
+func TestEmbeddedFrontendServesFavicon(t *testing.T) {
+	server := NewServer(NewFileStore(t.TempDir()), testActionToken, nil)
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/favicon.svg", nil))
+
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/svg+xml" || response.Header().Get("Cache-Control") != "public, max-age=86400" || !bytes.Contains(response.Body.Bytes(), []byte(`<svg`)) {
+		t.Fatalf("status=%d content-type=%q body=%s", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+	}
+	headResponse := httptest.NewRecorder()
+	server.ServeHTTP(headResponse, httptest.NewRequest(http.MethodHead, "/favicon.svg", nil))
+	if headResponse.Code != http.StatusOK || headResponse.Body.Len() != 0 {
+		t.Fatalf("HEAD status=%d body=%q", headResponse.Code, headResponse.Body.String())
 	}
 }
 

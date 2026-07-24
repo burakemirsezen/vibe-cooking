@@ -263,32 +263,6 @@ h1, h2, h3, p { margin-top: 0; }
 
 .recipe-page { padding: 2rem 0 6rem; }
 .back-link { display: inline-block; margin-bottom: 2rem; color: var(--muted); font-size: .8rem; }
-.recipe-topbar { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
-.cooking-toggle {
-  padding: .55rem .8rem;
-  border: 1px solid var(--ink);
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  font-size: .8rem;
-  font-weight: 700;
-}
-.cooking-toggle[aria-pressed="true"] { background: var(--ink); color: var(--cream); }
-.cooking-progress {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: auto minmax(8rem, 1fr) auto;
-  gap: 1rem;
-  align-items: center;
-  margin-bottom: 1rem;
-  padding: .75rem 1rem;
-  border: 1px solid var(--ink);
-  background: var(--cream);
-  font-size: .75rem;
-}
-.cooking-progress progress { width: 100%; accent-color: var(--leaf); }
 .recipe-hero { display: grid; grid-template-columns: 1fr 1fr; min-height: 34rem; border-block: 1px solid var(--line); }
 .recipe-heading { min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: clamp(2rem, 6vw, 5rem) clamp(1rem, 5vw, 4rem) clamp(2rem, 6vw, 5rem) 0; }
 .recipe-heading h1 {
@@ -327,20 +301,10 @@ h1, h2, h3, p { margin-top: 0; }
 .ingredients li { display: grid; grid-template-columns: minmax(5rem, .45fr) 1fr; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
 .ingredients strong { font-family: var(--serif); font-weight: 400; }
 .ingredients small { color: var(--muted); font-size: .85em; font-style: italic; }
-.ingredients input,
-.method input { width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: var(--leaf); cursor: pointer; }
-.cooking-mode .ingredients li { grid-template-columns: 1.5rem minmax(5rem, .45fr) 1fr; }
-.ingredients li.is-complete strong,
-.ingredients li.is-complete > span:last-child,
-.method li.is-complete p { color: var(--muted); text-decoration: line-through; }
 .method ol { margin: 2rem 0 0; padding: 0; list-style: none; counter-reset: method; }
 .method li { counter-increment: method; display: grid; grid-template-columns: 2.5rem 1fr; gap: 1rem; padding: 0 0 2rem; }
 .method li::before { content: counter(method, decimal-leading-zero); color: var(--tomato-dark); font-family: var(--serif); font-style: italic; }
 .method li p { font-family: var(--serif); font-size: 1.15rem; line-height: 1.65; }
-.cooking-mode .method li { grid-template-columns: 1.5rem 2.5rem 1fr; }
-.cooking-mode .method li::before { grid-column: 2; grid-row: 1; }
-.cooking-mode .method li input { grid-column: 1; grid-row: 1; }
-.cooking-mode .method li p { grid-column: 3; grid-row: 1; }
 
 .notes-section { padding: clamp(3rem, 7vw, 6rem); background: var(--paper-deep); }
 .notes-section h2 { margin-bottom: 2rem; }
@@ -384,9 +348,6 @@ h1, h2, h3, p { margin-top: 0; }
   .recipe-facts { gap: 1.25rem; }
   .recipe-kicker { align-items: flex-start; flex-direction: column; }
   .recipe-kicker > span + span { padding-left: 0; border-left: 0; }
-  .cooking-progress { grid-template-columns: 1fr; gap: .35rem; }
-  .cooking-mode .ingredients li { grid-template-columns: 1.5rem minmax(4rem, .4fr) 1fr; gap: .5rem; }
-  .cooking-mode .method li { grid-template-columns: 1.5rem 1.75rem 1fr; gap: .5rem; }
   .nutrition dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .notes-section { margin-inline: -1rem; padding: 2rem 1rem; }
   .site-footer { align-items: flex-start; flex-direction: column; justify-content: center; }

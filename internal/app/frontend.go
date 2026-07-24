@@ -73,6 +73,14 @@ func (handler frontendHandler) ServeHTTP(response http.ResponseWriter, request *
 		http.NotFound(response, request)
 		return
 	}
+	if request.URL.Path == "/favicon.svg" {
+		response.Header().Set("Content-Type", "image/svg+xml")
+		response.Header().Set("Cache-Control", "public, max-age=86400")
+		if request.Method == http.MethodGet {
+			_, _ = response.Write(webassets.FaviconSVG)
+		}
+		return
+	}
 	requestedPath := strings.TrimPrefix(path.Clean(request.URL.Path), "/")
 	if requestedPath != "." && requestedPath != "" {
 		if info, err := fs.Stat(handler.files, requestedPath); err == nil && !info.IsDir() {
