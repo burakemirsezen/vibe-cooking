@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Vibe Cooking Actions
-  version: 0.3.0
+  version: 0.4.0
   description: Saves, translates, retrieves, searches, updates, and rates recipes in a Vibe Cooking collection.
   license:
     name: Unlicensed
