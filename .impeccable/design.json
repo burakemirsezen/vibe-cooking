@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-07-25T22:56:33Z",
+  "title": "Design System: Vibe Cooking",
+  "extensions": {
+    "colorMeta": {
+      "cookbook-stock": {
+        "role": "neutral",
+        "displayName": "Cookbook Stock",
+        "canonical": "#f4efe5",
+        "tonalRamp": ["oklch(18% 0.015 78)", "oklch(29% 0.017 78)", "oklch(41% 0.019 78)", "oklch(53% 0.021 78)", "oklch(65% 0.022 78)", "oklch(76% 0.023 78)", "oklch(87% 0.022 78)", "oklch(95% 0.018 78)"]
+      },
+      "binding-cloth": {
+        "role": "neutral",
+        "displayName": "Binding Cloth",
+        "canonical": "#e8dfcf",
+        "tonalRamp": ["oklch(18% 0.018 76)", "oklch(29% 0.020 76)", "oklch(41% 0.022 76)", "oklch(53% 0.024 76)", "oklch(65% 0.025 76)", "oklch(76% 0.025 76)", "oklch(87% 0.023 76)", "oklch(95% 0.017 76)"]
+      },
+      "printers-ink": {
+        "role": "neutral",
+        "displayName": "Printer's Ink",
+        "canonical": "#211e19",
+        "tonalRamp": ["oklch(15% 0.012 76)", "oklch(27% 0.013 76)", "oklch(39% 0.014 76)", "oklch(51% 0.014 76)", "oklch(63% 0.013 76)", "oklch(75% 0.012 76)", "oklch(87% 0.009 76)", "oklch(95% 0.006 76)"]
+      },
+      "pencil-note": {
+        "role": "neutral",
+        "displayName": "Pencil Note",
+        "canonical": "#6d665c",
+        "tonalRamp": ["oklch(17% 0.013 72)", "oklch(29% 0.015 72)", "oklch(41% 0.017 72)", "oklch(53% 0.018 72)", "oklch(65% 0.017 72)", "oklch(76% 0.015 72)", "oklch(87% 0.011 72)", "oklch(95% 0.007 72)"]
+      },
+      "binding-rule": {
+        "role": "neutral",
+        "displayName": "Binding Rule",
+        "canonical": "#cbc0af",
+        "tonalRamp": ["oklch(17% 0.018 72)", "oklch(29% 0.021 72)", "oklch(41% 0.024 72)", "oklch(53% 0.026 72)", "oklch(65% 0.027 72)", "oklch(76% 0.026 72)", "oklch(87% 0.021 72)", "oklch(95% 0.014 72)"]
+      },
+      "tomato-paste": {
+        "role": "primary",
+        "displayName": "Tomato Paste",
+        "canonical": "#b83b27",
+        "tonalRamp": ["oklch(18% 0.075 31)", "oklch(29% 0.110 31)", "oklch(41% 0.145 31)", "oklch(53% 0.170 31)", "oklch(65% 0.155 31)", "oklch(76% 0.120 31)", "oklch(87% 0.070 31)", "oklch(95% 0.030 31)"]
+      },
+      "tomato-reduction": {
+        "role": "primary",
+        "displayName": "Tomato Reduction",
+        "canonical": "#7f291d",
+        "tonalRamp": ["oklch(16% 0.065 31)", "oklch(27% 0.095 31)", "oklch(39% 0.125 31)", "oklch(51% 0.145 31)", "oklch(63% 0.130 31)", "oklch(75% 0.100 31)", "oklch(87% 0.060 31)", "oklch(95% 0.025 31)"]
+      },
+      "herb-stem": {
+        "role": "secondary",
+        "displayName": "Herb Stem",
+        "canonical": "#405c45",
+        "tonalRamp": ["oklch(17% 0.035 145)", "oklch(29% 0.050 145)", "oklch(41% 0.065 145)", "oklch(53% 0.075 145)", "oklch(65% 0.070 145)", "oklch(76% 0.055 145)", "oklch(87% 0.035 145)", "oklch(95% 0.016 145)"]
+      },
+      "recipe-cream": {
+        "role": "neutral",
+        "displayName": "Recipe Cream",
+        "canonical": "#fffaf0",
+        "tonalRamp": ["oklch(18% 0.016 83)", "oklch(29% 0.018 83)", "oklch(41% 0.020 83)", "oklch(53% 0.021 83)", "oklch(65% 0.021 83)", "oklch(76% 0.020 83)", "oklch(87% 0.017 83)", "oklch(97% 0.011 83)"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Editorial Display", "purpose": "Oversized shelf and state headlines." },
+      "headline": { "displayName": "Recipe Headline", "purpose": "Fast-identification titles on recipe detail pages." },
+      "title": { "displayName": "Recipe Title", "purpose": "Card titles and mid-level editorial headings." },
+      "body": { "displayName": "Interface Body", "purpose": "Summaries, controls, and general-purpose copy." },
+      "reading": { "displayName": "Method Reading", "purpose": "Sustained cooking instructions and authored notes." },
+      "label": { "displayName": "Ledger Label", "purpose": "Uppercase metadata, field labels, and compact status language." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "image-hover", "value": "transform 300ms ease", "purpose": "Restrained 1.025 image scale on recipe-card hover." },
+      { "name": "loading-sweep", "value": "background-position 1.5s linear infinite", "purpose": "Skeleton loading sweep; disabled when reduced motion is requested." },
+      { "name": "reduced-motion", "value": "transition-duration 0.01ms", "purpose": "Effectively removes nonessential transitions under prefers-reduced-motion." }
+    ],
+    "breakpoints": [
+      { "name": "stack", "value": "54rem" },
+      { "name": "single-column", "value": "40rem" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Text Button",
+      "kind": "button",
+      "refersTo": "text-button",
+      "description": "The default direct action: ink text with a visible baseline and no fill.",
+      "html": "<button class=\"ds-text-button\">CLEAR FILTERS</button>",
+      "css": ".ds-text-button { padding: 0; border: 0; border-bottom: 1px solid currentColor; border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 700 0.875rem/1.4 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; transition: color 150ms ease; } .ds-text-button:hover { color: var(--tomato-dark, #7f291d); } .ds-text-button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-text-button:active { border-bottom-width: 2px; }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "A transparent search input structured by a strong ink baseline.",
+      "html": "<label class=\"ds-search\"><span class=\"ds-search-label\">SEARCH</span><input class=\"ds-search-input\" type=\"search\" placeholder=\"Title, ingredient, tag\"></label>",
+      "css": ".ds-search { display: grid; gap: 0.4rem; color: var(--muted, #6d665c); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-search-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; } .ds-search-input { width: 100%; min-width: 16rem; padding: 0.8rem 0; border: 0; border-bottom: 2px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: inherit; } .ds-search-input:hover { border-bottom-color: var(--tomato-dark, #7f291d); } .ds-search-input:focus-visible { outline: 0; border-bottom-color: var(--tomato-dark, #7f291d); }"
+    },
+    {
+      "name": "Selected Filter",
+      "kind": "chip",
+      "refersTo": "filter-chip-selected",
+      "description": "A square, unfilled filter whose one-pixel ink outline communicates selection.",
+      "html": "<button class=\"ds-filter\" aria-pressed=\"true\">LIKED</button>",
+      "css": ".ds-filter { padding: 0.55rem 0.8rem; border: 1px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 400 0.82rem/1.3 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; } .ds-filter:hover { color: var(--tomato-dark, #7f291d); border-color: currentColor; } .ds-filter:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-filter:active { background: var(--paper-deep, #e8dfcf); }"
+    },
+    {
+      "name": "Recipe Tag",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "A compact uppercase taxonomy label with a fine binding-rule outline.",
+      "html": "<span class=\"ds-tag\">WEEKNIGHT</span>",
+      "css": ".ds-tag { display: inline-block; padding: 0.25rem 0.5rem; border: 1px solid var(--line, #cbc0af); border-radius: 0; background: transparent; color: var(--muted, #6d665c); font: 700 0.68rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; }"
+    },
+    {
+      "name": "Language Navigation",
+      "kind": "nav",
+      "description": "Compact bilingual navigation with the current locale underlined in ink.",
+      "html": "<nav class=\"ds-language\" aria-label=\"Languages\"><a class=\"ds-language-current\" href=\"#\">EN</a><span aria-hidden=\"true\">/</span><a href=\"#\">TR</a></nav>",
+      "css": ".ds-language { display: flex; align-items: center; gap: 0.5rem; color: var(--muted, #6d665c); font: 700 0.75rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; } .ds-language a { padding: 0.25rem 0; color: inherit; text-decoration: none; } .ds-language a:hover { color: var(--ink, #211e19); } .ds-language .ds-language-current { border-bottom: 1px solid var(--ink, #211e19); color: var(--ink, #211e19); } .ds-language a:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; }"
+    },
+    {
+      "name": "Recipe Card",
+      "kind": "card",
+      "description": "An image-led editorial card with no outer panel, radius, border, or shadow.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-card-image\"><span aria-hidden=\"true\">M</span><span class=\"ds-card-rating\"><i></i>LIKED</span></div><div class=\"ds-card-body\"><p class=\"ds-card-meta\">30 MIN COOK · SERVES 4</p><h2>Market tomato pasta</h2><p>A repeat-worthy supper with a bright, slow-cooked sauce.</p></div></article>",
+      "css": ".ds-card { width: min(100%, 23rem); color: var(--ink, #211e19); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-card-image { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; background: repeating-linear-gradient(135deg, var(--paper-deep, #e8dfcf), var(--paper-deep, #e8dfcf) 1px, transparent 1px, transparent 14px); color: var(--tomato-dark, #7f291d); font: italic 6rem/1 Georgia, 'Times New Roman', serif; } .ds-card-image > span:first-child { transition: transform 300ms ease; } .ds-card:hover .ds-card-image > span:first-child { transform: scale(1.025); } .ds-card-rating { position: absolute; right: 0.75rem; bottom: 0.75rem; display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font: 700 0.7rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; } .ds-card-rating i { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--leaf, #405c45); } .ds-card-body { padding-top: 1rem; } .ds-card-meta { margin: 0; color: var(--muted, #6d665c); font-size: 0.72rem; letter-spacing: 0.06em; } .ds-card h2 { margin: 0.55rem 0 0.4rem; font: 400 2rem/1.05 Georgia, 'Times New Roman', serif; letter-spacing: normal; } .ds-card-body > p:last-child { margin: 0; color: var(--muted, #6d665c); line-height: 1.5; }"
+    },
+    {
+      "name": "Rating Badge",
+      "kind": "custom",
+      "refersTo": "rating-badge",
+      "description": "A square cream label pairing uppercase verdict text with a circular state dot.",
+      "html": "<span class=\"ds-rating\"><i aria-hidden=\"true\"></i>LIKED</span>",
+      "css": ".ds-rating { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; border-radius: 0; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font: 700 0.7rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; text-transform: uppercase; } .ds-rating i { width: 0.55rem; height: 0.55rem; border: 1px solid var(--leaf, #405c45); border-radius: 50%; background: var(--leaf, #405c45); }"
+    },
+    {
+      "name": "Serving Scaler",
+      "kind": "custom",
+      "description": "A compact square stepper that resembles a piece of typesetting machinery.",
+      "html": "<div class=\"ds-scaler\" aria-label=\"Serves\"><button aria-label=\"Decrease servings\">−</button><output>4</output><button aria-label=\"Increase servings\">+</button></div>",
+      "css": ".ds-scaler { display: inline-grid; grid-template-columns: 2rem 2.5rem 2rem; align-items: center; border: 1px solid var(--line, #cbc0af); color: var(--ink, #211e19); text-align: center; } .ds-scaler button { min-height: 2rem; border: 0; border-radius: 0; background: transparent; color: inherit; font-weight: 700; cursor: pointer; } .ds-scaler button:hover { color: var(--tomato-dark, #7f291d); } .ds-scaler button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-scaler button:active { background: var(--paper-deep, #e8dfcf); } .ds-scaler output { border-inline: 1px solid var(--line, #cbc0af); font: 400 1rem/2 Georgia, 'Times New Roman', serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Cook's Ledger",
+    "overview": "Vibe Cooking feels like a well-used household record book interpreted with editorial discipline. Warm paper surfaces, emphatic food imagery, oversized serif moments, and compact annotations make the collection personal without becoming rustic decoration. The system is warm, editorial, and practical: cultivated enough to reward browsing, direct enough to cook from.\n\nThe interface avoids the generic recipe-platform look of glossy marketplace cards, rounded app chrome, promotional badges, and conversion-driven food-blog conventions. It favors print-like hierarchy and visible structure over ornamental UI. Components are tactile and matter-of-fact, while typography and changing recipe imagery provide expression.",
+    "keyCharacteristics": [
+      "Warm paper-toned canvas with sparse produce-derived accents.",
+      "Editorial serif display type paired with sans-serif controls and metadata.",
+      "Asymmetric image-led grids that settle into direct reading layouts.",
+      "Square controls, fine rules, circular status marks, and almost no visual effects.",
+      "Complete, legible states for bilingual browsing and practical cooking reference."
+    ],
+    "rules": [
+      { "name": "The Ink-and-Produce Rule", "body": "Neutrals carry the interface; tomato and herb colors communicate emphasis or verdict, never broad ambient decoration.", "section": "colors" },
+      { "name": "The One Accent at a Time Rule", "body": "A component uses tomato, herb, or plain ink as its active voice, never a mixture of competing accents.", "section": "colors" },
+      { "name": "The Serif for Memory Rule", "body": "Use serif type for recipe identity, quantities, reflective notes, and authored cooking content; use sans-serif type for direction, status, controls, and system facts.", "section": "typography" },
+      { "name": "The Tight Display Rule", "body": "Large headings use compressed tracking and compact line-height; do not add airy leading to editorial display type.", "section": "typography" },
+      { "name": "The Paper Stack Rule", "body": "Create hierarchy with Cookbook Stock, Binding Cloth, Recipe Cream, borders, and spacing; do not simulate floating sheets with shadows.", "section": "elevation" },
+      { "name": "The Flat at Rest Rule", "body": "Every surface remains physically flat at rest, and interaction feedback must not introduce elevation.", "section": "elevation" },
+      { "name": "The Square-and-Circle Rule", "body": "Rectangles organize content; circles identify or signal. Do not soften general UI with intermediate rounded rectangles.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do let food imagery, recipe titles, and cooking history carry the emotional weight.",
+      "Do preserve the serif-for-memory and sans-for-direction division.",
+      "Do build hierarchy with paper tones, one-pixel rules, scale, and generous section spacing.",
+      "Do keep active states explicit through ink, tomato, herb, underlines, or outlines.",
+      "Do collapse layouts into direct reading order on small screens instead of shrinking desktop grids."
+    ],
+    "donts": [
+      "Don't introduce glossy marketplace cards, promotional ribbons, or conversion-oriented food-blog decoration.",
+      "Don't use rounded rectangles, pill controls, gradients, glows, glass effects, or drop shadows.",
+      "Don't spread accent colors across large passive surfaces or combine tomato and herb accents decoratively.",
+      "Don't replace the expressive serif and utilitarian sans pairing with a single undifferentiated type voice.",
+      "Don't place recipe cards inside extra containers; the image and typography already define the unit."
+    ]
+  }
+}
