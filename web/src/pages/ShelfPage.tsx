@@ -79,7 +79,8 @@ export function ShelfPage() {
           <h1>{copy.shelfTitle}</h1>
           <p className="lede">{copy.shelfIntro}</p>
         </div>
-        <div className="recipe-count" aria-label={copy.recipeCount(result.count)}>
+        <span className="visually-hidden" role="status">{copy.recipeCount(result.count)}</span>
+        <div className="recipe-count" aria-hidden="true">
           <strong>{result.count}</strong>
           <span>{result.count === 1 ? copy.recipe : copy.recipes}</span>
         </div>

@@ -7,3 +7,4 @@
 !/web/dist/placeholder.txt
 *.tsbuildinfo
 /vibe-cooking
+/.playwright-mcp/

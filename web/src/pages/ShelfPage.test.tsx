@@ -77,7 +77,7 @@ describe("ShelfPage", () => {
     expect(screen.getByText("Limonlu tavuk")).toBeTruthy();
     expect(screen.queryByText("Lemon chicken")).toBeNull();
     expect(screen.getByLabelText("Tariflerde ara")).toBeTruthy();
-    expect(screen.getByLabelText("1 tarif")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("1 tarif");
   });
 
   it("paginates filtered recipes in groups of twelve", async () => {

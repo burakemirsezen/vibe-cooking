@@ -20,6 +20,9 @@ describe("App localization", () => {
 
     expect(await screen.findByRole("heading", { name: "Ne pişiriyoruz?" })).toBeTruthy();
     expect(document.documentElement.lang).toBe("tr");
+    expect(screen.getByRole("link", { name: "Ana içeriğe geç" }).getAttribute("href")).toBe("#main-content");
+    expect(document.querySelector("main")?.id).toBe("main-content");
+    expect(document.querySelector("main")?.tabIndex).toBe(-1);
     expect(screen.getByRole("link", { name: "EN" }).getAttribute("href")).toBe("/en?rating=liked");
     expect(screen.queryByText("Made in conversation. Kept for dinner.")).toBeNull();
     expect(screen.queryByText("Your recipes, stored on your terms.")).toBeNull();

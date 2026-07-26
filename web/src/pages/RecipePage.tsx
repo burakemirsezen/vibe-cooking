@@ -3,7 +3,8 @@ import { Link, useLocation, useParams } from "react-router-dom";
 
 import { APIRequestError, getRecipe } from "../api";
 import { RatingBadge } from "../components/RatingBadge";
-import { formatDate, formatMinutes, formatNumber, recipeInitial } from "../format";
+import { RecipePlaceholder } from "../components/RecipePlaceholder";
+import { formatDate, formatMinutes, formatNumber } from "../format";
 import { localizedContent, messages, useLocale } from "../i18n";
 import { shelfDestination } from "../navigationState";
 import { scaleAmount } from "../recipeQoL";
@@ -102,7 +103,7 @@ export function RecipePage() {
               <img src={`/media/${recipe.id}/${recipe.image.filename}`} alt={content.imageAlt || recipe.image.alt || content.title} />
             </picture>
           ) : (
-            <span className="hero-placeholder" aria-hidden="true">{recipeInitial(content.title, locale)}</span>
+            <RecipePlaceholder title={content.title} locale={locale} className="hero-placeholder" />
           )}
         </div>
       </header>

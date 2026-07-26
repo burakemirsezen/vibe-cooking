@@ -13,7 +13,8 @@ export function Layout() {
   }
 
   return (
-    <>
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">{copy.skipToContent}</a>
       <header className="site-header">
         <Link className="brand" to={`/${locale}`} aria-label={copy.home}>
           <span className="brand-mark" aria-hidden="true">VC</span>
@@ -25,12 +26,12 @@ export function Layout() {
           <Link to={languagePath("tr")} state={localizeShelfState(location.state, "tr")} lang="tr" aria-current={locale === "tr" ? "page" : undefined}>TR</Link>
         </nav>
       </header>
-      <main>
+      <main id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
       <footer className="site-footer">
         <span>Vibe Cooking</span>
       </footer>
-    </>
+    </div>
   );
 }

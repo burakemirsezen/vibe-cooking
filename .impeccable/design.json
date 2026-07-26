@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-07-25T22:56:33Z",
+  "generatedAt": "2026-07-26T00:01:38Z",
   "title": "Design System: Vibe Cooking",
   "extensions": {
     "colorMeta": {
@@ -69,7 +69,7 @@
     },
     "shadows": [],
     "motion": [
-      { "name": "image-hover", "value": "transform 300ms ease", "purpose": "Restrained 1.025 image scale on recipe-card hover." },
+      { "name": "image-hover", "value": "transform 300ms cubic-bezier(.22, 1, .36, 1)", "purpose": "Restrained 1.025 image scale on recipe-card hover." },
       { "name": "loading-sweep", "value": "background-position 1.5s linear infinite", "purpose": "Skeleton loading sweep; disabled when reduced motion is requested." },
       { "name": "reduced-motion", "value": "transition-duration 0.01ms", "purpose": "Effectively removes nonessential transitions under prefers-reduced-motion." }
     ],
@@ -85,7 +85,7 @@
       "refersTo": "text-button",
       "description": "The default direct action: ink text with a visible baseline and no fill.",
       "html": "<button class=\"ds-text-button\">CLEAR FILTERS</button>",
-      "css": ".ds-text-button { padding: 0; border: 0; border-bottom: 1px solid currentColor; border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 700 0.875rem/1.4 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; transition: color 150ms ease; } .ds-text-button:hover { color: var(--tomato-dark, #7f291d); } .ds-text-button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-text-button:active { border-bottom-width: 2px; }"
+      "css": ".ds-text-button { min-height: 2.75rem; display: inline-flex; align-items: center; padding: 0; border: 0; border-bottom: 1px solid currentColor; border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 700 0.875rem/1.4 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; transition: color 150ms ease; } .ds-text-button:hover { color: var(--tomato-dark, #7f291d); } .ds-text-button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-text-button:active { border-bottom-width: 2px; }"
     },
     {
       "name": "Search Field",
@@ -93,7 +93,7 @@
       "refersTo": "search-field",
       "description": "A transparent search input structured by a strong ink baseline.",
       "html": "<label class=\"ds-search\"><span class=\"ds-search-label\">SEARCH</span><input class=\"ds-search-input\" type=\"search\" placeholder=\"Title, ingredient, tag\"></label>",
-      "css": ".ds-search { display: grid; gap: 0.4rem; color: var(--muted, #6d665c); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-search-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; } .ds-search-input { width: 100%; min-width: 16rem; padding: 0.8rem 0; border: 0; border-bottom: 2px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: inherit; } .ds-search-input:hover { border-bottom-color: var(--tomato-dark, #7f291d); } .ds-search-input:focus-visible { outline: 0; border-bottom-color: var(--tomato-dark, #7f291d); }"
+      "css": ".ds-search { display: grid; gap: 0.4rem; color: var(--muted, #6d665c); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-search-label { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; } .ds-search-input { width: 100%; min-width: 16rem; min-height: 2.75rem; padding: 0.8rem 0; border: 0; border-bottom: 2px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: inherit; } .ds-search-input:hover { border-bottom-color: var(--tomato-dark, #7f291d); } .ds-search-input:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 4px; border-bottom-color: var(--tomato-dark, #7f291d); }"
     },
     {
       "name": "Selected Filter",
@@ -101,7 +101,7 @@
       "refersTo": "filter-chip-selected",
       "description": "A square, unfilled filter whose one-pixel ink outline communicates selection.",
       "html": "<button class=\"ds-filter\" aria-pressed=\"true\">LIKED</button>",
-      "css": ".ds-filter { padding: 0.55rem 0.8rem; border: 1px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 400 0.82rem/1.3 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; } .ds-filter:hover { color: var(--tomato-dark, #7f291d); border-color: currentColor; } .ds-filter:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-filter:active { background: var(--paper-deep, #e8dfcf); }"
+      "css": ".ds-filter { min-height: 2.75rem; padding: 0.55rem 0.8rem; border: 1px solid var(--ink, #211e19); border-radius: 0; background: transparent; color: var(--ink, #211e19); font: 400 0.875rem/1.3 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); cursor: pointer; } .ds-filter:hover { color: var(--tomato-dark, #7f291d); border-color: currentColor; } .ds-filter:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-filter:active { background: var(--paper-deep, #e8dfcf); }"
     },
     {
       "name": "Recipe Tag",
@@ -109,21 +109,21 @@
       "refersTo": "tag",
       "description": "A compact uppercase taxonomy label with a fine binding-rule outline.",
       "html": "<span class=\"ds-tag\">WEEKNIGHT</span>",
-      "css": ".ds-tag { display: inline-block; padding: 0.25rem 0.5rem; border: 1px solid var(--line, #cbc0af); border-radius: 0; background: transparent; color: var(--muted, #6d665c); font: 700 0.68rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; }"
+      "css": ".ds-tag { display: inline-block; padding: 0.25rem 0.5rem; border: 1px solid var(--line, #cbc0af); border-radius: 0; background: transparent; color: var(--muted, #6d665c); font: 700 0.75rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; }"
     },
     {
       "name": "Language Navigation",
       "kind": "nav",
       "description": "Compact bilingual navigation with the current locale underlined in ink.",
       "html": "<nav class=\"ds-language\" aria-label=\"Languages\"><a class=\"ds-language-current\" href=\"#\">EN</a><span aria-hidden=\"true\">/</span><a href=\"#\">TR</a></nav>",
-      "css": ".ds-language { display: flex; align-items: center; gap: 0.5rem; color: var(--muted, #6d665c); font: 700 0.75rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; } .ds-language a { padding: 0.25rem 0; color: inherit; text-decoration: none; } .ds-language a:hover { color: var(--ink, #211e19); } .ds-language .ds-language-current { border-bottom: 1px solid var(--ink, #211e19); color: var(--ink, #211e19); } .ds-language a:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; }"
+      "css": ".ds-language { display: flex; align-items: center; gap: 0.5rem; color: var(--muted, #6d665c); font: 700 0.75rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; } .ds-language a { min-height: 2.75rem; display: inline-flex; align-items: center; padding: 0.25rem; color: inherit; text-decoration: none; } .ds-language a:hover { color: var(--ink, #211e19); } .ds-language .ds-language-current { border-bottom: 1px solid var(--ink, #211e19); color: var(--ink, #211e19); } .ds-language a:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; }"
     },
     {
       "name": "Recipe Card",
       "kind": "card",
-      "description": "An image-led editorial card with no outer panel, radius, border, or shadow.",
-      "html": "<article class=\"ds-card\"><div class=\"ds-card-image\"><span aria-hidden=\"true\">M</span><span class=\"ds-card-rating\"><i></i>LIKED</span></div><div class=\"ds-card-body\"><p class=\"ds-card-meta\">30 MIN COOK · SERVES 4</p><h2>Market tomato pasta</h2><p>A repeat-worthy supper with a bright, slow-cooked sauce.</p></div></article>",
-      "css": ".ds-card { width: min(100%, 23rem); color: var(--ink, #211e19); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-card-image { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; background: repeating-linear-gradient(135deg, var(--paper-deep, #e8dfcf), var(--paper-deep, #e8dfcf) 1px, transparent 1px, transparent 14px); color: var(--tomato-dark, #7f291d); font: italic 6rem/1 Georgia, 'Times New Roman', serif; } .ds-card-image > span:first-child { transition: transform 300ms ease; } .ds-card:hover .ds-card-image > span:first-child { transform: scale(1.025); } .ds-card-rating { position: absolute; right: 0.75rem; bottom: 0.75rem; display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font: 700 0.7rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; } .ds-card-rating i { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: var(--leaf, #405c45); } .ds-card-body { padding-top: 1rem; } .ds-card-meta { margin: 0; color: var(--muted, #6d665c); font-size: 0.72rem; letter-spacing: 0.06em; } .ds-card h2 { margin: 0.55rem 0 0.4rem; font: 400 2rem/1.05 Georgia, 'Times New Roman', serif; letter-spacing: normal; } .ds-card-body > p:last-child { margin: 0; color: var(--muted, #6d665c); line-height: 1.5; }"
+      "description": "An image-led editorial card whose image-less state becomes a ruled typographic plate rather than an empty box.",
+      "html": "<article class=\"ds-card\"><div class=\"ds-card-image\"><span class=\"ds-card-top\">VC <b>EN</b></span><span class=\"ds-card-initial\">M</span><span class=\"ds-card-rating\"><i></i>UNRATED</span></div><div class=\"ds-card-body\"><p class=\"ds-card-meta\">30 MIN COOK · SERVES 4</p><h2>Market tomato pasta</h2><p>A repeat-worthy supper with a bright, slow-cooked sauce.</p></div></article>",
+      "css": ".ds-card { width: min(100%, 25rem); color: var(--ink, #211e19); font-family: var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); } .ds-card-image { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: var(--paper-deep, #e8dfcf); color: var(--tomato-dark, #7f291d); } .ds-card-image::before { content: ''; position: absolute; top: 1.5rem; bottom: 1.5rem; left: 24%; width: 1px; background: var(--line, #cbc0af); } .ds-card-image::after { content: ''; position: absolute; right: 1.5rem; bottom: 24%; left: 1.5rem; height: 1px; background: var(--line, #cbc0af); } .ds-card-top { position: absolute; top: 1.5rem; right: 1.5rem; left: 1.5rem; display: flex; justify-content: space-between; color: var(--muted, #6d665c); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; } .ds-card-initial { position: absolute; left: 2rem; bottom: 1.5rem; font: italic 10rem/.7 Georgia, 'Times New Roman', serif; letter-spacing: -0.08em; } .ds-card-rating { position: absolute; right: 0.75rem; bottom: 0.75rem; display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; } .ds-card-rating i { width: 0.55rem; height: 0.55rem; border: 1px dashed currentColor; border-radius: 50%; } .ds-card-body { padding-top: 1rem; } .ds-card-meta { margin: 0; color: var(--muted, #6d665c); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; } .ds-card h2 { margin: 0.55rem 0 0.4rem; font: 400 2rem/1.05 Georgia, 'Times New Roman', serif; } .ds-card-body > p:last-child { margin: 0; color: var(--muted, #6d665c); line-height: 1.5; }"
     },
     {
       "name": "Rating Badge",
@@ -131,14 +131,14 @@
       "refersTo": "rating-badge",
       "description": "A square cream label pairing uppercase verdict text with a circular state dot.",
       "html": "<span class=\"ds-rating\"><i aria-hidden=\"true\"></i>LIKED</span>",
-      "css": ".ds-rating { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; border-radius: 0; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font: 700 0.7rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; text-transform: uppercase; } .ds-rating i { width: 0.55rem; height: 0.55rem; border: 1px solid var(--leaf, #405c45); border-radius: 50%; background: var(--leaf, #405c45); }"
+      "css": ".ds-rating { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem; border-radius: 0; background: var(--cream, #fffaf0); color: var(--ink, #211e19); font: 700 0.75rem/1.2 var(--sans, 'Helvetica Neue', Helvetica, Arial, sans-serif); letter-spacing: 0.08em; text-transform: uppercase; } .ds-rating i { width: 0.55rem; height: 0.55rem; border: 1px solid var(--leaf, #405c45); border-radius: 50%; background: var(--leaf, #405c45); }"
     },
     {
       "name": "Serving Scaler",
       "kind": "custom",
       "description": "A compact square stepper that resembles a piece of typesetting machinery.",
       "html": "<div class=\"ds-scaler\" aria-label=\"Serves\"><button aria-label=\"Decrease servings\">−</button><output>4</output><button aria-label=\"Increase servings\">+</button></div>",
-      "css": ".ds-scaler { display: inline-grid; grid-template-columns: 2rem 2.5rem 2rem; align-items: center; border: 1px solid var(--line, #cbc0af); color: var(--ink, #211e19); text-align: center; } .ds-scaler button { min-height: 2rem; border: 0; border-radius: 0; background: transparent; color: inherit; font-weight: 700; cursor: pointer; } .ds-scaler button:hover { color: var(--tomato-dark, #7f291d); } .ds-scaler button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-scaler button:active { background: var(--paper-deep, #e8dfcf); } .ds-scaler output { border-inline: 1px solid var(--line, #cbc0af); font: 400 1rem/2 Georgia, 'Times New Roman', serif; }"
+      "css": ".ds-scaler { display: inline-grid; grid-template-columns: 2.75rem 2.75rem 2.75rem; align-items: center; border: 1px solid var(--line, #cbc0af); color: var(--ink, #211e19); text-align: center; } .ds-scaler button { min-height: 2.75rem; border: 0; border-radius: 0; background: transparent; color: inherit; font-weight: 700; cursor: pointer; } .ds-scaler button:hover { color: var(--tomato-dark, #7f291d); } .ds-scaler button:focus-visible { outline: 3px solid var(--tomato, #b83b27); outline-offset: 3px; } .ds-scaler button:active { background: var(--paper-deep, #e8dfcf); } .ds-scaler output { border-inline: 1px solid var(--line, #cbc0af); font: 400 1rem/2.75 Georgia, 'Times New Roman', serif; }"
     }
   ],
   "narrative": {
@@ -147,7 +147,7 @@
     "keyCharacteristics": [
       "Warm paper-toned canvas with sparse produce-derived accents.",
       "Editorial serif display type paired with sans-serif controls and metadata.",
-      "Asymmetric image-led grids that settle into direct reading layouts.",
+      "Equal image-led recipe grids with centered incomplete rows and direct mobile reading order.",
       "Square controls, fine rules, circular status marks, and almost no visual effects.",
       "Complete, legible states for bilingual browsing and practical cooking reference."
     ],

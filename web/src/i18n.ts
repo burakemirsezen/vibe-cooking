@@ -12,6 +12,7 @@ export const languageTags: Record<Locale, string> = {
 export const messages = {
   en: {
     home: "Vibe Cooking home",
+    skipToContent: "Skip to main content",
     languages: "Language",
     description: "A public collection of recipes in English and Turkish.",
     shelfEyebrow: "Recipe shelf",
@@ -80,6 +81,7 @@ export const messages = {
   },
   tr: {
     home: "Vibe Cooking ana sayfa",
+    skipToContent: "Ana içeriğe geç",
     languages: "Dil",
     description: "İngilizce ve Türkçe herkese açık tarif arşivi.",
     shelfEyebrow: "Tarif arşivi",

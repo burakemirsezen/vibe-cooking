@@ -41,7 +41,7 @@ typography:
     lineHeight: 1.65
   label:
     fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif"
-    fontSize: "0.72rem"
+    fontSize: "0.75rem"
     fontWeight: 700
     lineHeight: 1.2
     letterSpacing: "0.08em"
@@ -106,7 +106,7 @@ The interface avoids the generic recipe-platform look of glossy marketplace card
 **Key Characteristics:**
 - Warm paper-toned canvas with sparse produce-derived accents.
 - Editorial serif display type paired with sans-serif controls and metadata.
-- Asymmetric image-led grids that settle into direct reading layouts.
+- Equal image-led recipe grids with centered incomplete rows and direct mobile reading order.
 - Square controls, fine rules, circular status marks, and almost no visual effects.
 - Complete, legible states for bilingual browsing and practical cooking reference.
 
@@ -158,11 +158,11 @@ The palette resembles cookbook stock marked with dark ink, tomato paste, and her
 
 ## Layout
 
-The primary frame is a centered container capped at 78rem with 1rem minimum side gutters. Shelf pages begin with a large editorial introduction, then a rule-bound tool row, then a 12-column image grid. Cards span four or six columns in a repeating asymmetric sequence, creating rhythm without changing card anatomy.
+The primary frame is a centered container capped at 78rem with 1rem minimum side gutters. Shelf pages begin with a large editorial introduction, then a rule-bound tool row, then an equal-width recipe grid. The shelf uses three columns on wide screens, two at intermediate widths, and one on mobile; incomplete final rows stay centered so peer recipes never appear unequally important.
 
 Recipe detail shifts from browsing to reference: a balanced two-column hero pairs facts with a 4:3 image, nutrition forms a horizontal data band, and the main content uses a narrower ingredient column beside a wider method column. Vertical section spacing is deliberately generous, generally between 3rem and 8rem, while control spacing stays compact on the 0.25rem to 2rem rhythm.
 
-At 54rem, tools stack, cards become two-up, and all detail-page columns collapse to one. At 40rem, the shelf becomes a single reading stream, filter chips scroll horizontally, supplementary counts disappear, facts and metadata wrap, and notes bleed to the viewport gutter. Responsive changes simplify topology rather than miniaturizing desktop compositions.
+At 54rem, tools stack, cards become two-up, and all detail-page columns collapse to one. At 40rem, the shelf becomes a single reading stream, filter chips wrap onto additional lines for longer labels, supplementary counts disappear, facts and metadata wrap, and notes bleed to the viewport gutter. Responsive changes simplify topology rather than miniaturizing desktop compositions.
 
 ## Elevation & Depth
 
@@ -185,7 +185,7 @@ The form language contrasts straight-edged printed matter with small circular ma
 Components are tactile and matter-of-fact: they show their structure clearly, use minimal ornament, and respond with ink, rules, or restrained motion.
 
 ### Buttons
-- **Shape:** Square and unfilled, usually expressed as text with a one-pixel underline or as a compact outlined control.
+- **Shape:** Square and unfilled, usually expressed as text with a one-pixel underline or as a compact outlined control. Interactive targets maintain a 2.75rem minimum height.
 - **Primary:** The system has no filled call-to-action button; importance comes from position, weight, and a visible rule.
 - **Hover / Focus:** Hover may shift text to Tomato Reduction. Keyboard focus uses a three-pixel Tomato Paste outline with a three-pixel offset.
 - **Disabled:** Muted to Pencil Note at half opacity, with no active underline and a default cursor.
@@ -201,12 +201,12 @@ Components are tactile and matter-of-fact: they show their structure clearly, us
 - **Shadow Strategy:** None; image area, spacing, and typography establish the card boundary.
 - **Border:** No outer border. Internal tag borders and metadata rhythm provide structure.
 - **Internal Padding:** A 1rem gap separates image and body; text remains aligned to the image edge.
-- **Behavior:** Food photography scales to 102.5% over 300ms on hover. Missing images use a striped Binding Cloth field with an oversized italic initial.
+- **Behavior:** Food photography scales to 102.5% over 300ms on hover. Missing images become ruled Binding Cloth editorial plates with an oversized italic initial, compact VC and locale marks, and the same 4:3 crop as photography.
 
 ### Inputs / Fields
 - **Search:** Transparent, square, and defined only by a two-pixel Printer's Ink baseline.
 - **Select:** Recipe Cream fill with a one-pixel Binding Rule outline and square corners.
-- **Focus:** Search replaces the global outline with a Tomato Reduction baseline; other fields retain the global Tomato Paste focus ring.
+- **Focus:** Search combines a Tomato Reduction baseline with the global three-pixel Tomato Paste outline; other fields retain the same visible focus ring.
 
 ### Navigation
 

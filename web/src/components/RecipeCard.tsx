@@ -1,10 +1,11 @@
 import { Link, useLocation } from "react-router-dom";
 
-import { formatMinutes, recipeInitial } from "../format";
+import { formatMinutes } from "../format";
 import { localizedContent, messages, useLocale } from "../i18n";
 import type { RecipeSummary } from "../types";
 import { shelfState } from "../navigationState";
 import { RatingBadge } from "./RatingBadge";
+import { RecipePlaceholder } from "./RecipePlaceholder";
 
 export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
   const locale = useLocale();
@@ -21,7 +22,7 @@ export function RecipeCard({ recipe }: { recipe: RecipeSummary }) {
             loading="lazy"
           />
         ) : (
-          <span className="card-placeholder" aria-hidden="true">{recipeInitial(content.title, locale)}</span>
+          <RecipePlaceholder title={content.title} locale={locale} className="card-placeholder" />
         )}
         <RatingBadge rating={recipe.rating} hasRating={recipe.hasRating} />
       </Link>
