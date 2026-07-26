@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router";
 
 import { formatMinutes } from "../format";
 import { localizedContent, messages, useLocale } from "../i18n";

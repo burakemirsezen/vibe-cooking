@@ -1,4 +1,4 @@
-import type { Location, To } from "react-router-dom";
+import type { Location, To } from "react-router";
 
 import type { Locale } from "./types";
 

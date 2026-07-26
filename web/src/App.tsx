@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 
 import { Layout } from "./components/Layout";
 import { NotFoundPage } from "./pages/NotFoundPage";
